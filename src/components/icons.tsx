@@ -261,6 +261,18 @@ export function ShareIcon(props: IconProps) {
   );
 }
 
+export function PaletteIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 3a9 9 0 1 0 0 18h1.4a1.9 1.9 0 0 0 0-3.8h-1.2a1.4 1.4 0 0 1 0-2.8h3.1A4.7 4.7 0 0 0 20 9.7 6.7 6.7 0 0 0 13.3 3H12Z" />
+      <circle cx="7.5" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="6.7" r="1" fill="currentColor" stroke="none" />
+      <circle cx="14" cy="6.6" r="1" fill="currentColor" stroke="none" />
+      <circle cx="17" cy="9.2" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function ZoomInIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

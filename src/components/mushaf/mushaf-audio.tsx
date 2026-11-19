@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   createContext,
   useCallback,
@@ -75,6 +75,8 @@ export function useMushafAudio(): MushafAudioContextValue {
  */
 export function MushafAudioProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const routeBase = pathname.startsWith('/mushaf/tajweed') ? '/mushaf/tajweed' : '/mushaf';
   const { settings, updateSettings } = useSettings();
   const reciter = getReciter(settings.reciterId);
 
@@ -86,6 +88,7 @@ export function MushafAudioProvider({ children }: { children: ReactNode }) {
   const autoAdvanceRef = useRef(true);
   const reciterRef = useRef(reciter);
   const routerRef = useRef(router);
+  const routeBaseRef = useRef(routeBase);
 
   const [queue, setQueue] = useState<Queue | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -102,6 +105,10 @@ export function MushafAudioProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     routerRef.current = router;
   }, [router]);
+
+  useEffect(() => {
+    routeBaseRef.current = routeBase;
+  }, [routeBase]);
 
   useEffect(() => {
     playingRef.current = isPlaying;
@@ -197,7 +204,7 @@ export function MushafAudioProvider({ children }: { children: ReactNode }) {
       if (!ayahs.length) return;
 
       loadIndex({ page: nextPage, ayahs, index: 0 }, 0, true);
-      routerRef.current.push(`/mushaf/${nextPage}`);
+      routerRef.current.push(`${routeBaseRef.current}/${nextPage}`);
     }
   }, [loadIndex]);
 
@@ -220,7 +227,7 @@ export function MushafAudioProvider({ children }: { children: ReactNode }) {
         ayahs.length - 1,
         true,
       );
-      routerRef.current.push(`/mushaf/${previousPage}`);
+      routerRef.current.push(`${routeBaseRef.current}/${previousPage}`);
     }
   }, [loadIndex]);
 
@@ -353,7 +360,7 @@ export function MushafAudioProvider({ children }: { children: ReactNode }) {
 
       if (ayahs.length) {
         loadIndex({ page: nextPage, ayahs, index: 0 }, 0, true);
-        routerRef.current.push(`/mushaf/${nextPage}`);
+        routerRef.current.push(`${routeBaseRef.current}/${nextPage}`);
         return;
       }
     }

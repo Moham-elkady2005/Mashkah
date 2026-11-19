@@ -17,12 +17,20 @@ import {
   CheckIcon,
   CloseIcon,
   ExpandIcon,
+  PaletteIcon,
   PauseIcon,
   PlayIcon,
   ShareIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from '@/components/icons';
+import { useTheme } from '@/components/providers';
+import {
+  MUSHAF_IMAGE_SIZE,
+  mushafPageImageUrl,
+  mushafPagePath,
+  type MushafVariant,
+} from '@/lib/mushaf-pages';
 import { toArabicDigits } from '@/lib/quran';
 import { useMushafAudio } from './mushaf-audio';
 
@@ -36,9 +44,7 @@ type PageSurah = {
 type MushafViewerProps = {
   page: number;
   totalPages: number;
-  imageUrl: string;
-  prevImageUrl: string | null;
-  nextImageUrl: string | null;
+  variant?: MushafVariant;
   meta: {
     juz: number;
     surahs: PageSurah[];
@@ -55,11 +61,13 @@ const SELECT_CLASS =
 
 function PageNavLink({
   target,
+  basePath,
   disabled,
   label,
   children,
 }: {
   target: number;
+  basePath: string;
   disabled: boolean;
   label: string;
   children: ReactNode;
@@ -75,7 +83,13 @@ function PageNavLink({
   }
 
   return (
-    <Link href={`/mushaf/${target}`} className={className} aria-label={label} title={label} prefetch>
+    <Link
+      href={`${basePath}/${target}`}
+      className={className}
+      aria-label={label}
+      title={label}
+      prefetch
+    >
       {children}
     </Link>
   );
@@ -84,14 +98,13 @@ function PageNavLink({
 export function MushafViewer({
   page,
   totalPages,
-  imageUrl,
-  prevImageUrl,
-  nextImageUrl,
+  variant = 'plain',
   meta,
   surahStarts,
   juzStarts,
 }: MushafViewerProps) {
   const router = useRouter();
+  const { theme } = useTheme();
   const {
     page: audioPage,
     isPlaying: audioPlaying,
@@ -100,13 +113,38 @@ export function MushafViewer({
     toggle: toggleAudio,
     isVisible: audioVisible,
   } = useMushafAudio();
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // Track which image URL finished loading/failing, so swapping the theme or
+  // the mushaf variant shows the loader again without a reset effect.
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [zoomIndex, setZoomIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [jump, setJump] = useState(String(page));
   const [shared, setShared] = useState(false);
+  const [uiPage, setUiPage] = useState(page);
   const touchStartX = useRef<number | null>(null);
+
+  // Reset viewer-only state when the page changes, without an effect.
+  if (uiPage !== page) {
+    setUiPage(page);
+    setZoomIndex(0);
+    setExpanded(false);
+    setJump(String(page));
+    setShared(false);
+  }
+
+  const isTajweed = variant === 'tajweed';
+  const basePath = isTajweed ? '/mushaf/tajweed' : '/mushaf';
+  const imageUrl = mushafPageImageUrl(page, variant, theme);
+  const prevImageUrl = page > 1 ? mushafPageImageUrl(page - 1, variant, theme) : null;
+  const nextImageUrl =
+    page < totalPages ? mushafPageImageUrl(page + 1, variant, theme) : null;
+  const imageSize = MUSHAF_IMAGE_SIZE[variant];
+  const imageAlt = isTajweed
+    ? `صفحة ${toArabicDigits(page)} من المصحف الملون بأحكام التجويد`
+    : `صفحة ${toArabicDigits(page)} من المصحف الشريف`;
+  const loaded = loadedUrl === imageUrl;
+  const failed = failedUrl === imageUrl;
 
   const zoom = ZOOM_LEVELS[zoomIndex];
   const readingHref = `/surah/${meta.firstAyah.surah}?ayah=${meta.firstAyah.ayah}`;
@@ -114,15 +152,6 @@ export function MushafViewer({
   const selectedSurah = String(startingSurah?.number ?? meta.surahs[0]?.number ?? '');
   const listeningThisPage = audioPage === page;
   const playingThisPage = listeningThisPage && audioPlaying;
-
-  useEffect(() => {
-    setLoaded(false);
-    setFailed(false);
-    setZoomIndex(0);
-    setExpanded(false);
-    setJump(String(page));
-    setShared(false);
-  }, [page]);
 
   // Warm the neighbours so the next/previous page opens instantly.
   useEffect(() => {
@@ -144,13 +173,17 @@ export function MushafViewer({
       }
 
       // RTL reading: the next page is to the left.
-      if (event.key === 'ArrowLeft' && page < totalPages) router.push(`/mushaf/${page + 1}`);
-      if (event.key === 'ArrowRight' && page > 1) router.push(`/mushaf/${page - 1}`);
+      if (event.key === 'ArrowLeft' && page < totalPages) {
+        router.push(`${basePath}/${page + 1}`);
+      }
+      if (event.key === 'ArrowRight' && page > 1) {
+        router.push(`${basePath}/${page - 1}`);
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [page, totalPages, router]);
+  }, [basePath, page, totalPages, router]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -163,7 +196,7 @@ export function MushafViewer({
 
   const goToPage = (value: number) => {
     const target = Math.min(totalPages, Math.max(1, Math.round(value)));
-    if (target !== page) router.push(`/mushaf/${target}`);
+    if (target !== page) router.push(`${basePath}/${target}`);
   };
 
   const handleJump = (event: FormEvent) => {
@@ -180,13 +213,15 @@ export function MushafViewer({
 
     // The player moves to this page as soon as the last ayah ends; warming the
     // route makes that page turn instant.
-    if (page < totalPages) router.prefetch(`/mushaf/${page + 1}`);
+    if (page < totalPages) router.prefetch(`${basePath}/${page + 1}`);
     playPage(page);
   };
 
   const handleShare = async () => {
-    const url = `${window.location.origin}/mushaf/${page}`;
-    const title = `صفحة ${toArabicDigits(page)} من المصحف الشريف`;
+    const url = `${window.location.origin}${basePath}/${page}`;
+    const title = isTajweed
+      ? `صفحة ${toArabicDigits(page)} من المصحف الملون`
+      : `صفحة ${toArabicDigits(page)} من المصحف الشريف`;
     const surahNames = meta.surahs.map((surah) => `سورة ${surah.name}`).join(' و');
     const text = `${surahNames} — صفحة ${toArabicDigits(page)}`;
 
@@ -237,7 +272,12 @@ export function MushafViewer({
       <div className="surface-card p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <PageNavLink target={page - 1} disabled={page <= 1} label="الصفحة السابقة">
+            <PageNavLink
+              target={page - 1}
+              basePath={basePath}
+              disabled={page <= 1}
+              label="الصفحة السابقة"
+            >
               <ArrowRightIcon size={14} />
               <span className="hidden sm:inline">السابقة</span>
             </PageNavLink>
@@ -247,7 +287,12 @@ export function MushafViewer({
               <span className="text-muted">/ {toArabicDigits(totalPages)}</span>
             </span>
 
-            <PageNavLink target={page + 1} disabled={page >= totalPages} label="الصفحة التالية">
+            <PageNavLink
+              target={page + 1}
+              basePath={basePath}
+              disabled={page >= totalPages}
+              label="الصفحة التالية"
+            >
               <span className="hidden sm:inline">التالية</span>
               <ArrowLeftIcon size={14} />
             </PageNavLink>
@@ -363,6 +408,17 @@ export function MushafViewer({
             </button>
           </form>
 
+          <Link
+            href={mushafPagePath(page, isTajweed ? 'plain' : 'tajweed')}
+            className={`btn !px-4 !py-2 text-xs ${
+              isTajweed ? 'btn-outline' : 'btn-outline border-accent/40 text-accent'
+            }`}
+            prefetch
+          >
+            {isTajweed ? <BookOpenIcon size={15} /> : <PaletteIcon size={15} />}
+            {isTajweed ? 'الوضع العادي' : 'المصحف الملون'}
+          </Link>
+
           <button
             type="button"
             onClick={handleListen}
@@ -405,7 +461,11 @@ export function MushafViewer({
         </div>
       </div>
 
-      <div className="relative mx-auto mt-4 w-full max-w-3xl overflow-hidden rounded-[1.5rem] border border-border bg-white p-2 shadow-2xl shadow-black/10 sm:p-3">
+      <div
+        className={`relative mx-auto mt-4 w-full overflow-hidden rounded-[1.5rem] border border-border p-2 shadow-2xl shadow-black/10 sm:p-3 ${
+          isTajweed ? 'max-w-xl' : 'max-w-3xl'
+        } ${isTajweed && theme === 'dark' ? 'bg-[#0D0F12]' : 'bg-white'}`}
+      >
         {!loaded && !failed ? (
           <div
             className="pointer-events-none absolute inset-2 z-10 animate-pulse rounded-[1.1rem] bg-foreground/[0.06]"
@@ -433,14 +493,14 @@ export function MushafViewer({
             <img
               key={imageUrl}
               src={imageUrl}
-              alt={`صفحة ${toArabicDigits(page)} من المصحف الشريف`}
-              width={700}
-              height={1055}
+              alt={imageAlt}
+              width={imageSize.width}
+              height={imageSize.height}
               loading="eager"
               fetchPriority="high"
               decoding="async"
-              onLoad={() => setLoaded(true)}
-              onError={() => setFailed(true)}
+              onLoad={() => setLoadedUrl(imageUrl)}
+              onError={() => setFailedUrl(imageUrl)}
               className={`block h-auto max-w-none select-none rounded-[1.1rem] transition-opacity duration-300 ${
                 loaded ? 'opacity-100' : 'opacity-0'
               }`}
@@ -451,7 +511,12 @@ export function MushafViewer({
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-2">
-        <PageNavLink target={page - 1} disabled={page <= 1} label="الصفحة السابقة">
+        <PageNavLink
+              target={page - 1}
+              basePath={basePath}
+              disabled={page <= 1}
+              label="الصفحة السابقة"
+            >
           <ArrowRightIcon size={15} />
           الصفحة السابقة
         </PageNavLink>
@@ -460,15 +525,34 @@ export function MushafViewer({
           {toArabicDigits(page)} / {toArabicDigits(totalPages)}
         </span>
 
-        <PageNavLink target={page + 1} disabled={page >= totalPages} label="الصفحة التالية">
+        <PageNavLink
+              target={page + 1}
+              basePath={basePath}
+              disabled={page >= totalPages}
+              label="الصفحة التالية"
+            >
           الصفحة التالية
           <ArrowLeftIcon size={15} />
         </PageNavLink>
       </div>
 
+      {isTajweed ? (
+        <details className="mx-auto mt-5 max-w-lg rounded-xl border border-border bg-surface px-4 py-2.5 text-[11px] text-muted">
+          <summary className="cursor-pointer text-center font-medium text-foreground">
+            ما معنى الألوان؟
+          </summary>
+          <p className="mt-2 leading-relaxed">
+            الألوان تحدّد أحكام التجويد في الصفحة — المدود، والغنة، والقلقلة، والإخفاء،
+            والإدغام وغيرها — وهي جزء من ملف الصفحة نفسه كما أصدره مجمع الملك فهد لطباعة
+            المصحف الشريف.
+          </p>
+        </details>
+      ) : null}
+
       <p className="mt-6 text-center text-[11px] leading-relaxed text-muted/80">
-        صور صفحات المصحف من مشروع Quran SVG (رخصة MIT)، مشتقة من صفحات مجمع الملك فهد لطباعة
-        المصحف الشريف — ترقيم المصحف المدني ٦٠٤ صفحة.
+        {isTajweed
+          ? 'صور المصحف الملون (تجويد KFGQPC V4) من مجمع الملك فهد لطباعة المصحف الشريف، عبر Quranic Universal Library — ترقيم المصحف المدني ٦٠٤ صفحة.'
+          : 'صور صفحات المصحف من مشروع Quran SVG (رخصة MIT)، مشتقة من صفحات مجمع الملك فهد لطباعة المصحف الشريف — ترقيم المصحف المدني ٦٠٤ صفحة.'}
       </p>
 
       {expanded ? (
@@ -476,7 +560,9 @@ export function MushafViewer({
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-3 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label={`صفحة ${toArabicDigits(page)} مكبّرة`}
+          aria-label={`صفحة ${toArabicDigits(page)} ${
+            isTajweed ? 'الملونة ' : ''
+          }مكبّرة`}
         >
           <button
             type="button"
@@ -487,8 +573,10 @@ export function MushafViewer({
 
           <img
             src={imageUrl}
-            alt={`صفحة ${toArabicDigits(page)} من المصحف الشريف`}
-            className="relative max-h-[92vh] w-auto max-w-[92vw] rounded-lg bg-white object-contain shadow-2xl"
+            alt={imageAlt}
+            className={`relative max-h-[92vh] w-auto max-w-[92vw] rounded-lg object-contain shadow-2xl ${
+              isTajweed && theme === 'dark' ? 'bg-[#0D0F12]' : 'bg-white'
+            }`}
           />
 
           <button

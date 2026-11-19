@@ -5,11 +5,10 @@ import {
   MUSHAF_PAGE_COUNT,
   getJuzStartPages,
   getMushafPageMeta,
+  getMushafPageMetadata,
   getSurahStartPages,
   isMushafPage,
-  mushafPageImageUrl,
 } from '@/lib/mushaf';
-import { toArabicDigits } from '@/lib/quran';
 
 type MushafPageProps = {
   params: Promise<{ page: string }>;
@@ -33,42 +32,10 @@ export async function generateMetadata({ params }: MushafPageProps): Promise<Met
 
   if (!page) notFound();
 
-  const meta = getMushafPageMeta(page);
+  const metadata = getMushafPageMetadata(page, 'plain');
+  if (!metadata) notFound();
 
-  if (!meta) notFound();
-
-  const surahNames = meta.surahs.map((surah) => `سورة ${surah.name}`).join(' و');
-  const title = `صفحة ${toArabicDigits(page)} — ${surahNames}`;
-  const description = `صفحة ${toArabicDigits(page)} من المصحف الشريف بالرسم العثماني — ${surahNames}، الجزء ${toArabicDigits(
-    meta.juz,
-  )}. اقرأها كما في المصحف المطبوع، أو افتح وضع القراءة والاستماع.`;
-
-  // Social previews show the page itself, so a shared mushaf link is
-  // recognisable before it is opened.
-  const image = mushafPageImageUrl(page);
-  const imageAlt = `صفحة ${toArabicDigits(page)} من المصحف الشريف — ${surahNames}`;
-  const socialTitle = `${title} | مشكاة`;
-
-  return {
-    title,
-    description,
-    alternates: { canonical: `/mushaf/${page}` },
-    openGraph: {
-      title: socialTitle,
-      description,
-      url: `/mushaf/${page}`,
-      siteName: 'مشكاة',
-      locale: 'ar_AR',
-      type: 'article',
-      images: [{ url: image, width: 700, height: 1055, alt: imageAlt }],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title: socialTitle,
-      description,
-      images: [{ url: image, alt: imageAlt }],
-    },
-  };
+  return metadata;
 }
 
 export default async function MushafPage({ params }: MushafPageProps) {
@@ -85,9 +52,7 @@ export default async function MushafPage({ params }: MushafPageProps) {
     <MushafViewer
       page={page}
       totalPages={MUSHAF_PAGE_COUNT}
-      imageUrl={mushafPageImageUrl(page)}
-      prevImageUrl={page > 1 ? mushafPageImageUrl(page - 1) : null}
-      nextImageUrl={page < MUSHAF_PAGE_COUNT ? mushafPageImageUrl(page + 1) : null}
+      variant="plain"
       meta={meta}
       surahStarts={getSurahStartPages()}
       juzStarts={getJuzStartPages()}

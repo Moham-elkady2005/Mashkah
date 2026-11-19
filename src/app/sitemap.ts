@@ -25,5 +25,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'monthly' as const,
       priority: 0.8,
     })),
+    ...Array.from({ length: MUSHAF_PAGE_COUNT }, (_, index) => ({
+      url: `${siteUrl}/mushaf/tajweed/${index + 1}`,
+      changeFrequency: 'monthly' as const,
+      priority: 0.75,
+    })),
   ];
 }

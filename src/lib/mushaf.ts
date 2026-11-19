@@ -1,18 +1,18 @@
 import 'server-only';
 
+import type { Metadata } from 'next';
 import quranData from '@/data/quran.json';
-import { getSurahMeta, type Ayah } from './quran';
-import { MUSHAF_PAGE_COUNT } from './mushaf-pages';
+import { getSurahMeta, toArabicDigits, type Ayah } from './quran';
+import {
+  MUSHAF_IMAGE_SIZE,
+  MUSHAF_PAGE_COUNT,
+  mushafPageImageUrl,
+  mushafPagePath,
+  type MushafVariant,
+} from './mushaf-pages';
 
-export { MUSHAF_PAGE_COUNT };
-
-/**
- * Page images come from the quran-svg project (MIT), derived from the official
- * King Fahd Complex vector pages. The commit is pinned so a page can never
- * change under a link that was already shared.
- */
-const MUSHAF_IMAGE_BASE =
-  'https://cdn.jsdelivr.net/gh/taulujas-png/quran-mushaf@2dfb14315b103c3d5ebea1de1079bfb2d828352a';
+export { MUSHAF_PAGE_COUNT, mushafPageImageUrl };
+export type { MushafVariant } from './mushaf-pages';
 
 export type MushafPageSurah = {
   number: number;
@@ -116,13 +116,68 @@ export function isMushafPage(page: number): boolean {
   return Number.isInteger(page) && page >= 1 && page <= MUSHAF_PAGE_COUNT;
 }
 
-export function mushafPageImageUrl(page: number): string {
-  return `${MUSHAF_IMAGE_BASE}/${String(page).padStart(3, '0')}.png`;
-}
-
 export function getMushafPageMeta(page: number): MushafPageMeta | undefined {
   buildIndexes();
   return pageIndex?.get(page);
+}
+
+/**
+ * Shared metadata for the plain and colour-coded mushaf pages. Social previews
+ * use the page image itself so a shared link is recognisable before it opens.
+ */
+export function getMushafPageMetadata(
+  page: number,
+  variant: MushafVariant = 'plain',
+): Metadata | null {
+  const meta = getMushafPageMeta(page);
+  if (!meta) return null;
+
+  const isTajweed = variant === 'tajweed';
+  const surahNames = meta.surahs.map((surah) => `سورة ${surah.name}`).join(' و');
+  const pageLabel = toArabicDigits(page);
+  const juzLabel = toArabicDigits(meta.juz);
+
+  const title = isTajweed
+    ? `صفحة ${pageLabel} من المصحف الملون — ${surahNames}`
+    : `صفحة ${pageLabel} — ${surahNames}`;
+  const description = isTajweed
+    ? `صفحة ${pageLabel} من المصحف الملون بأحكام التجويد — ${surahNames}، الجزء ${juzLabel}. اقرأ الصفحة بألوان التجويد كما في مصحف مجمع الملك فهد، واستمع لكل آياتها.`
+    : `صفحة ${pageLabel} من المصحف الشريف بالرسم العثماني — ${surahNames}، الجزء ${juzLabel}. اقرأها كما في المصحف المطبوع، أو افتح وضع القراءة والاستماع.`;
+  const image = mushafPageImageUrl(page, variant, 'light');
+  const imageSize = MUSHAF_IMAGE_SIZE[variant];
+  const imageAlt = isTajweed
+    ? `صفحة ${pageLabel} من المصحف الملون بأحكام التجويد — ${surahNames}`
+    : `صفحة ${pageLabel} من المصحف الشريف — ${surahNames}`;
+  const socialTitle = `${title} | مشكاة`;
+  const path = mushafPagePath(page, variant);
+
+  return {
+    title,
+    description,
+    alternates: { canonical: path },
+    openGraph: {
+      title: socialTitle,
+      description,
+      url: path,
+      siteName: 'مشكاة',
+      locale: 'ar_AR',
+      type: 'article',
+      images: [
+        {
+          url: image,
+          width: imageSize.width,
+          height: imageSize.height,
+          alt: imageAlt,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: socialTitle,
+      description,
+      images: [{ url: image, alt: imageAlt }],
+    },
+  };
 }
 
 export function getSurahStartPages(): { number: number; name: string; page: number }[] {
