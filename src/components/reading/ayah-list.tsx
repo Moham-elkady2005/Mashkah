@@ -67,14 +67,18 @@ export function AyahList({ surah }: AyahListProps) {
     const frame = window.requestAnimationFrame(() => align('smooth'));
 
     // The Arabic webfont swaps after the first paint and shifts the whole mushaf,
-    // so realign once fonts are ready — but never after the reader starts moving.
+    // so realign once fonts are ready and the new layout has been painted (two
+    // frames later) — but never after the reader starts moving.
     document.fonts?.ready
       .then(() => {
         if (cancelled || interacted) return;
 
-        const target = findTarget();
-        if (!target) return;
-        if (Math.abs(target.getBoundingClientRect().top - 170) > 60) align('auto');
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            if (cancelled || interacted) return;
+            align('auto');
+          });
+        });
       })
       .catch(() => {});
 

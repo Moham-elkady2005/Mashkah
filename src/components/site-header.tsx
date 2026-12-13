@@ -12,6 +12,7 @@ const navItems = [
   { href: '/', label: 'الرئيسية' },
   { href: '/#surahs', label: 'فهرس السور' },
   { href: '/mushaf', label: 'المصحف' },
+  { href: '/search', label: 'البحث' },
   { href: '/reciters', label: 'القرّاء' },
   { href: '/bookmarks', label: 'المحفوظات' },
 ];

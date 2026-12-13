@@ -18,6 +18,7 @@ const columns = [
     title: 'المكتبة',
     links: [
       { href: '/#surahs', label: 'فهرس السور' },
+      { href: '/search', label: 'البحث الشامل' },
       { href: '/mushaf/tajweed/1', label: 'المصحف الملون' },
       { href: '/reciters', label: 'القرّاء' },
       { href: '/bookmarks', label: 'المحفوظات' },
