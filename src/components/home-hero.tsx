@@ -7,12 +7,13 @@ import {
 } from '@/components/icons';
 import { CornerOrnament, HeroArch } from '@/components/ornaments';
 import { reciters } from '@/lib/reciters';
+import { surahAudioReciters } from '@/lib/surah-audio';
 import { toArabicDigits } from '@/lib/quran';
 
 const stats = [
   { value: 114, label: 'سورة' },
   { value: 6236, label: 'آية' },
-  { value: reciters.length, label: 'قارئًا' },
+  { value: reciters.length + surahAudioReciters.length, label: 'قارئًا' },
 ];
 
 export function HomeHero() {

@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next';
 import { MUSHAF_PAGE_COUNT } from '@/lib/mushaf';
 import { surahs } from '@/lib/quran';
 import { siteUrl } from '@/lib/site';
+import { surahAudioReciters } from '@/lib/surah-audio';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
@@ -20,6 +21,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'monthly',
       priority: 0.6,
     },
+    ...surahAudioReciters.map((reciter) => ({
+      url: `${siteUrl}/reciters/${reciter.id}`,
+      changeFrequency: 'monthly' as const,
+      priority: 0.6,
+    })),
     ...surahs.map((surah) => ({
       url: `${siteUrl}/surah/${surah.number}`,
       changeFrequency: 'monthly' as const,
