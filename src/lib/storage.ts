@@ -10,6 +10,7 @@ export type Settings = {
   fontSize: number;
   quranFont: QuranFont;
   autoScroll: boolean;
+  showTranslation: boolean;
 };
 
 export const FONT_SIZE_MIN = 24;
@@ -20,6 +21,7 @@ export const defaultSettings: Settings = {
   fontSize: 32,
   quranFont: 'amiri',
   autoScroll: true,
+  showTranslation: false,
 };
 
 const SETTINGS_KEY = 'mishkat:settings';
@@ -121,6 +123,7 @@ function parseSettings(raw: unknown): Settings {
       : defaultSettings.fontSize,
     quranFont: stored.quranFont === 'scheherazade' ? 'scheherazade' : 'amiri',
     autoScroll: stored.autoScroll !== false,
+    showTranslation: stored.showTranslation === true,
   };
 }
 
@@ -239,6 +242,84 @@ export function clearBookmarks(): void {
   bookmarksStore.invalidate();
 }
 
+export type AyahNote = {
+  surah: number;
+  ayah: number;
+  text: string;
+  updatedAt: number;
+};
+
+const NOTES_KEY = 'mishkat:notes';
+const EMPTY_NOTES: AyahNote[] = [];
+
+const notesStore = createStore<AyahNote[]>(
+  NOTES_KEY,
+  (raw) =>
+    Array.isArray(raw)
+      ? raw.filter(
+          (item): item is AyahNote =>
+            Boolean(item) &&
+            typeof item.surah === 'number' &&
+            typeof item.ayah === 'number' &&
+            typeof item.text === 'string',
+        )
+      : EMPTY_NOTES,
+  EMPTY_NOTES,
+);
+
+export function useNotesSnapshot(): AyahNote[] {
+  return useSyncExternalStore(
+    notesStore.subscribe,
+    notesStore.getSnapshot,
+    notesStore.getServerSnapshot,
+  );
+}
+
+export function getAyahNote(
+  notes: AyahNote[],
+  surah: number,
+  ayah: number,
+): AyahNote | undefined {
+  return notes.find((note) => note.surah === surah && note.ayah === ayah);
+}
+
+/** Reads one note reactively without exposing the whole notes list. */
+export function useAyahNote(surah: number, ayah: number): AyahNote | null {
+  const notes = useNotesSnapshot();
+  return getAyahNote(notes, surah, ayah) ?? null;
+}
+
+/**
+ * Saves a note. Blank text removes the note instead of storing an empty entry,
+ * which keeps the notes store and the panel in sync with what the reader sees.
+ */
+export function saveAyahNote(note: Omit<AyahNote, 'updatedAt'>): AyahNote[] {
+  const text = note.text.trim();
+  const current = notesStore.getSnapshot().filter(
+    (item) => !(item.surah === note.surah && item.ayah === note.ayah),
+  );
+
+  const next = text
+    ? [{ ...note, text, updatedAt: Date.now() }, ...current].sort(
+        (a, b) => b.updatedAt - a.updatedAt,
+      )
+    : current;
+
+  writeJson(NOTES_KEY, next);
+  notesStore.invalidate();
+  return next;
+}
+
+export function removeAyahNote(surah: number, ayah: number): AyahNote[] {
+  const next = notesStore
+    .getSnapshot()
+    .filter((item) => !(item.surah === surah && item.ayah === ayah));
+
+  writeJson(NOTES_KEY, next);
+  notesStore.invalidate();
+  return next;
+}
+
 export type Theme = 'light' | 'dark';
 
 let themeCache: Theme | null = null;
@@ -332,4 +413,116 @@ export function useUrlParam(name: string): string | null {
     () => new URLSearchParams(window.location.search).get(name),
     () => null,
   );
+}
+
+export type KhatmahPlan = {
+  /** Gregorian date (yyyy-mm-dd) the plan starts on. */
+  startDate: string;
+  /** How many days the reader wants to finish the Quran in. */
+  days: number;
+  /** 0-based day indexes already completed. */
+  completed: number[];
+};
+
+const KHATMAH_KEY = 'mishkat:khatmah';
+
+function parseKhatmah(raw: unknown): KhatmahPlan | null {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const value = raw as Partial<KhatmahPlan>;
+  const days = Number(value.days);
+
+  if (
+    typeof value.startDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value.startDate) ||
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > 365
+  ) {
+    return null;
+  }
+
+  const completed = Array.isArray(value.completed)
+    ? [...new Set(value.completed.filter((day): day is number => Number.isInteger(day) && day >= 0 && day < days))].sort((a, b) => a - b)
+    : [];
+
+  return { startDate: value.startDate, days, completed };
+}
+
+const khatmahStore = createStore<KhatmahPlan | null>(KHATMAH_KEY, parseKhatmah, null);
+
+export function useKhatmahPlan(): KhatmahPlan | null {
+  return useSyncExternalStore(
+    khatmahStore.subscribe,
+    khatmahStore.getSnapshot,
+    khatmahStore.getServerSnapshot,
+  );
+}
+
+export function saveKhatmahPlan(plan: KhatmahPlan): void {
+  writeJson(KHATMAH_KEY, plan);
+  khatmahStore.invalidate();
+}
+
+export function toggleKhatmahDay(day: number): void {
+  const plan = khatmahStore.getSnapshot();
+  if (!plan) return;
+
+  const done = plan.completed.includes(day);
+  const completed = done
+    ? plan.completed.filter((item) => item !== day)
+    : [...plan.completed, day].sort((a, b) => a - b);
+
+  writeJson(KHATMAH_KEY, { ...plan, completed });
+  khatmahStore.invalidate();
+}
+
+export function clearKhatmahPlan(): void {
+  writeJson(KHATMAH_KEY, null);
+  khatmahStore.invalidate();
+}
+
+export type PrayerLocation =
+  | { kind: 'city'; id: string }
+  | { kind: 'geo'; lat: number; lng: number; label: string };
+
+const LOCATION_KEY = 'mishkat:prayer-location';
+
+function parseLocation(raw: unknown): PrayerLocation | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Partial<PrayerLocation>;
+
+  if (value.kind === 'city' && typeof value.id === 'string' && value.id) {
+    return { kind: 'city', id: value.id };
+  }
+
+  if (
+    value.kind === 'geo' &&
+    typeof value.lat === 'number' &&
+    typeof value.lng === 'number' &&
+    typeof value.label === 'string'
+  ) {
+    return { kind: 'geo', lat: value.lat, lng: value.lng, label: value.label };
+  }
+
+  return null;
+}
+
+const locationStore = createStore<PrayerLocation | null>(
+  LOCATION_KEY,
+  parseLocation,
+  null,
+);
+
+export function usePrayerLocation(): PrayerLocation | null {
+  return useSyncExternalStore(
+    locationStore.subscribe,
+    locationStore.getSnapshot,
+    locationStore.getServerSnapshot,
+  );
+}
+
+export function savePrayerLocation(location: PrayerLocation): void {
+  writeJson(LOCATION_KEY, location);
+  locationStore.invalidate();
 }

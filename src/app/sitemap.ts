@@ -21,6 +21,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'monthly',
       priority: 0.6,
     },
+    {
+      url: `${siteUrl}/khatmah`,
+      changeFrequency: 'monthly',
+      priority: 0.7,
+    },
+    {
+      url: `${siteUrl}/prayer`,
+      changeFrequency: 'daily',
+      priority: 0.7,
+    },
     ...surahAudioReciters.map((reciter) => ({
       url: `${siteUrl}/reciters/${reciter.id}`,
       changeFrequency: 'monthly' as const,

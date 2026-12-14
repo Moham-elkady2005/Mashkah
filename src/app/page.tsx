@@ -5,6 +5,7 @@ import { DailyVerse } from '@/components/daily-verse';
 import { Features } from '@/components/features';
 import { HomeHero } from '@/components/home-hero';
 import { RecitersShowcase } from '@/components/reciters-showcase';
+import { StudyTools } from '@/components/study-tools';
 import { SurahIndex } from '@/components/surah-index';
 import { fetchAyah } from '@/lib/api';
 import { getSurahMeta, stripBasmala, surahs } from '@/lib/quran';
@@ -73,6 +74,7 @@ export default async function HomePage() {
       </section>
 
       <SurahIndex surahs={surahs} />
+      <StudyTools />
       <RecitersShowcase />
       <Features />
       <CtaBanner />

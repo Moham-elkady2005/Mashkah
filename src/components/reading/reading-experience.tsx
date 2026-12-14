@@ -6,6 +6,8 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BookOpenIcon,
+  EyeIcon,
+  EyeOffIcon,
   PauseIcon,
   PlayIcon,
 } from '@/components/icons';
@@ -78,6 +80,7 @@ function ReadingLayout({
 }) {
   const { isPlaying, toggle, next, previous } = useAudio();
   const readingRef = useRef<HTMLDivElement>(null);
+  const [memorizing, setMemorizing] = useState(false);
   const previousSurah = surah.number > 1 ? getSurahMeta(surah.number - 1) : undefined;
   const nextSurah = surah.number < 114 ? getSurahMeta(surah.number + 1) : undefined;
 
@@ -172,6 +175,17 @@ function ReadingLayout({
           />
           <SettingsMenu />
 
+          <button
+            type="button"
+            onClick={() => setMemorizing((value) => !value)}
+            className={`icon-btn shrink-0 ${memorizing ? 'bg-accent/15 text-accent' : ''}`}
+            aria-label={memorizing ? 'إيقاف وضع التسميع' : 'تشغيل وضع التسميع'}
+            aria-pressed={memorizing}
+            title={memorizing ? 'إيقاف وضع التسميع' : 'وضع التسميع'}
+          >
+            {memorizing ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+          </button>
+
           <Link
             href={`/mushaf/${surah.ayahs[0]?.page ?? 1}`}
             className="icon-btn shrink-0"
@@ -222,7 +236,7 @@ function ReadingLayout({
           </div>
         </header>
 
-        <AyahList surah={surah} />
+        <AyahList surah={surah} memorizing={memorizing} />
 
         <nav className="mt-6 grid gap-3 sm:grid-cols-2" aria-label="التنقل بين السور">
           {previousSurah ? (

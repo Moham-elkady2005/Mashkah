@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BookmarkIcon,
+  BookOpenIcon,
   CheckIcon,
   CopyIcon,
   PauseIcon,
+  PencilIcon,
   PlayIcon,
   ShareIcon,
 } from '@/components/icons';
@@ -17,19 +19,77 @@ import {
   toggleBookmark,
   useBookmarksSnapshot,
 } from '@/lib/storage';
+import { AyahStudyPanel, type StudyTab } from './ayah-study-panel';
 import { useAudio } from './audio-provider';
 
 type AyahListProps = {
   surah: Surah;
+  memorizing?: boolean;
 };
 
-export function AyahList({ surah }: AyahListProps) {
+/** Cached per surah so toggling the translation mode never refetches. */
+const translationCache = new Map<number, Record<number, string>>();
+
+function useSurahTranslations(surah: number, enabled: boolean): Record<number, string> | null {
+  const [data, setData] = useState<Record<number, string> | null>(
+    () => translationCache.get(surah) ?? null,
+  );
+
+  useEffect(() => {
+    if (!enabled || translationCache.has(surah)) return;
+
+    const controller = new AbortController();
+
+    fetch(`/api/translations?surah=${surah}`, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error('تعذر تحميل الترجمة');
+        return response.json() as Promise<{ translations: Record<string, string> }>;
+      })
+      .then((payload) => {
+        const map: Record<number, string> = {};
+        for (const [ayah, text] of Object.entries(payload.translations)) {
+          map[Number(ayah)] = text;
+        }
+        translationCache.set(surah, map);
+        setData(map);
+      })
+      .catch(() => {
+        // Keep the mushaf readable without the translation.
+      });
+
+    return () => controller.abort();
+  }, [enabled, surah]);
+
+  return enabled ? data : null;
+}
+
+export function AyahList({ surah, memorizing = false }: AyahListProps) {
   const { settings } = useSettings();
   const { currentAyah, isPlaying, playAyah, toggle } = useAudio();
   const bookmarks = useBookmarksSnapshot();
+  const translations = useSurahTranslations(surah.number, settings.showTranslation);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [sharedKey, setSharedKey] = useState<string | null>(null);
+  const [study, setStudy] = useState<{ ayah: Ayah; tab: StudyTab } | null>(null);
+  const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
+  const [wasMemorizing, setWasMemorizing] = useState(memorizing);
   const mushafRef = useRef<HTMLDivElement>(null);
+
+  // Leaving memorisation mode resets the reveals so the next session starts
+  // hidden again. Adjusting during render avoids an extra effect render.
+  if (wasMemorizing !== memorizing) {
+    setWasMemorizing(memorizing);
+    setRevealed(new Set());
+  }
+
+  const reveal = (ayahNumber: number) => {
+    setRevealed((current) => {
+      if (current.has(ayahNumber)) return current;
+      const next = new Set(current);
+      next.add(ayahNumber);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -176,6 +236,26 @@ export function AyahList({ surah }: AyahListProps) {
       </div>
       <div className="pointer-events-none absolute inset-2 rounded-[1.35rem] border border-accent/10 sm:inset-3" />
 
+      {memorizing ? (
+        <div className="relative mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/25 bg-accent/[0.07] px-3 py-2">
+          <p className="text-[11px] font-medium text-accent">
+            وضع التسميع — اضغط على الآية لإظهارها
+          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] text-muted">
+              ظهرت {toArabicDigits(revealed.size)} من {toArabicDigits(surah.ayahs.length)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setRevealed(new Set())}
+              className="rounded-full border border-border px-2.5 py-1 text-[10px] text-muted transition-colors hover:border-accent/50 hover:text-foreground"
+            >
+              إخفاء الكل
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div ref={mushafRef} className="mushaf-text quran-text relative text-foreground">
         {surah.ayahs.map((ayah) => {
           const text = stripBasmala(ayah.text, surah.number, ayah.numberInSurah);
@@ -185,6 +265,8 @@ export function AyahList({ surah }: AyahListProps) {
           const bookmarked = isBookmarked(bookmarks, surah.number, ayah.numberInSurah);
           const copied = copiedKey === key;
           const shared = sharedKey === key;
+          const hidden = memorizing && !revealed.has(ayah.numberInSurah);
+          const translation = translations?.[ayah.numberInSurah];
 
           return (
             <span
@@ -192,15 +274,32 @@ export function AyahList({ surah }: AyahListProps) {
               id={`ayah-${ayah.numberInSurah}`}
               data-ayah-number={ayah.numberInSurah}
               aria-current={active ? 'true' : undefined}
+              onClick={hidden ? () => reveal(ayah.numberInSurah) : undefined}
               className={`ayah-inline group relative scroll-mt-40 rounded-[0.4em] px-[0.06em] transition-colors ${
                 active ? 'bg-accent/[0.13]' : 'hover:bg-foreground/[0.04]'
+              } ${hidden ? 'cursor-pointer' : ''} ${
+                translations ? 'mb-3 block text-right' : ''
               }`}
             >
-              {text}
+              <span
+                className={`transition-[filter] duration-300 ${
+                  hidden ? 'select-none blur-[5px] group-hover:blur-[3px]' : ''
+                }`}
+              >
+                {text}
+              </span>
               <span className="relative mx-[0.14em] inline-flex translate-y-[0.14em] items-center align-middle">
                 <button
                   type="button"
-                  onClick={() => (active ? toggle() : playAyah(ayah))}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (hidden) {
+                      reveal(ayah.numberInSurah);
+                      return;
+                    }
+                    if (active) toggle();
+                    else playAyah(ayah);
+                  }}
                   className={`inline-flex items-center rounded-full text-accent transition-all hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
                     playingThisAyah ? 'scale-110 text-primary' : ''
                   }`}
@@ -224,6 +323,8 @@ export function AyahList({ surah }: AyahListProps) {
                     onBookmark={() => handleBookmark(ayah, text)}
                     onCopy={() => void handleCopy(ayah, text)}
                     onShare={() => void handleShare(ayah, text)}
+                    onTafsir={() => setStudy({ ayah, tab: 'tafsir' })}
+                    onNote={() => setStudy({ ayah, tab: 'notes' })}
                   />
                 </span>
               </span>
@@ -231,11 +332,30 @@ export function AyahList({ surah }: AyahListProps) {
                 <span className="mx-1 inline-flex translate-y-[-0.1em] rounded-full border border-accent/40 bg-accent/10 px-1.5 py-0.5 align-middle font-sans text-[9px] font-medium text-accent">
                   سجدة
                 </span>
+              ) : null}
+
+              {translation && !hidden ? (
+                <span
+                  dir="ltr"
+                  className="mt-1.5 block border-s-2 border-accent/25 ps-3 font-sans text-[12px] font-normal leading-6 text-muted"
+                >
+                  {translation}
+                </span>
               ) : null}{' '}
             </span>
           );
         })}
       </div>
+
+      {study ? (
+        <AyahStudyPanel
+          key={`${study.ayah.numberInSurah}-${study.tab}`}
+          surah={surah}
+          ayah={study.ayah}
+          initialTab={study.tab}
+          onClose={() => setStudy(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -249,6 +369,8 @@ type AyahActionsProps = {
   onBookmark: () => void;
   onCopy: () => void;
   onShare: () => void;
+  onTafsir: () => void;
+  onNote: () => void;
 };
 
 function AyahActions({
@@ -260,6 +382,8 @@ function AyahActions({
   onBookmark,
   onCopy,
   onShare,
+  onTafsir,
+  onNote,
 }: AyahActionsProps) {
   return (
     <span className="flex items-center gap-0.5 rounded-full border border-border bg-surface/95 p-1 shadow-lift backdrop-blur">
@@ -302,6 +426,26 @@ function AyahActions({
         title={shared ? 'تم نسخ الرابط' : 'مشاركة الآية'}
       >
         {shared ? <CheckIcon size={15} /> : <ShareIcon size={15} />}
+      </button>
+
+      <button
+        type="button"
+        onClick={onTafsir}
+        className="icon-btn size-8"
+        aria-label="عرض التفسير والترجمة"
+        title="التفسير والترجمة"
+      >
+        <BookOpenIcon size={15} />
+      </button>
+
+      <button
+        type="button"
+        onClick={onNote}
+        className="icon-btn size-8"
+        aria-label="إضافة ملاحظة على الآية"
+        title="ملاحظة"
+      >
+        <PencilIcon size={15} />
       </button>
     </span>
   );

@@ -140,6 +140,29 @@ export function SettingsMenu() {
           </button>
         </div>
 
+        <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-2/60 px-3 py-2.5">
+          <div>
+            <p className="text-xs font-semibold">الترجمة الإنجليزية</p>
+            <p className="mt-0.5 text-[10px] text-muted">ترجمة كل آية تحتها — Saheeh International</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.showTranslation}
+            onClick={() => updateSettings({ showTranslation: !settings.showTranslation })}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+              settings.showTranslation ? 'bg-primary' : 'bg-foreground/15'
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 size-5 rounded-full bg-surface shadow transition-all ${
+                settings.showTranslation ? 'start-[1.375rem]' : 'start-0.5'
+              }`}
+            />
+            <span className="sr-only">الترجمة الإنجليزية</span>
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={() => {
