@@ -5,13 +5,13 @@ import { toArabicDigits } from '@/lib/quran';
 
 const columns = [
   {
-    title: 'القرآن الكريم',
+    title: 'الورد والعبادة',
     links: [
-      { href: '/surah/1', label: 'سورة الفاتحة' },
-      { href: '/surah/18', label: 'سورة الكهف' },
-      { href: '/surah/36', label: 'سورة يس' },
-      { href: '/surah/55', label: 'سورة الرحمن' },
-      { href: '/surah/67', label: 'سورة الملك' },
+      { href: '/wird', label: 'الورد اليومي' },
+      { href: '/khatmah', label: 'خطة الختمة' },
+      { href: '/adhkar', label: 'الأذكار والأدعية' },
+      { href: '/tarteel', label: 'تدريب الترتيل' },
+      { href: '/prayer', label: 'المواقيت والقبلة' },
     ],
   },
   {
@@ -19,6 +19,7 @@ const columns = [
     links: [
       { href: '/#surahs', label: 'فهرس السور' },
       { href: '/search', label: 'البحث الشامل' },
+      { href: '/hadith', label: 'الأحاديث النبوية' },
       { href: '/mushaf/tajweed/1', label: 'المصحف الملون' },
       { href: '/reciters', label: 'القرّاء' },
       { href: '/bookmarks', label: 'المحفوظات' },

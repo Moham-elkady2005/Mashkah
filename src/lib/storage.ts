@@ -1,6 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { dateKey } from './date-key';
 import { DEFAULT_RECITER_ID } from './reciters';
 
 export type QuranFont = 'amiri' | 'scheherazade';
@@ -526,3 +527,189 @@ export function savePrayerLocation(location: PrayerLocation): void {
   writeJson(LOCATION_KEY, location);
   locationStore.invalidate();
 }
+
+export type AdhkarProgress = {
+  /** Local date the counts belong to. A new day starts from zero. */
+  date: string;
+  /** Keyed by `${categoryId}:${dhikrId}`. */
+  counts: Record<string, number>;
+};
+
+const ADHKAR_KEY = 'mishkat:adhkar';
+const EMPTY_ADHKAR: AdhkarProgress = { date: '', counts: {} };
+
+function parseAdhkar(raw: unknown): AdhkarProgress {
+  if (!raw || typeof raw !== 'object') return EMPTY_ADHKAR;
+
+  const value = raw as Partial<AdhkarProgress>;
+  const counts: Record<string, number> = {};
+
+  if (value.counts && typeof value.counts === 'object') {
+    for (const [key, count] of Object.entries(value.counts)) {
+      if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+        counts[key] = Math.floor(count);
+      }
+    }
+  }
+
+  return {
+    date: typeof value.date === 'string' ? value.date : '',
+    counts,
+  };
+}
+
+const adhkarStore = createStore<AdhkarProgress>(ADHKAR_KEY, parseAdhkar, EMPTY_ADHKAR);
+
+export function useAdhkarProgress(): AdhkarProgress {
+  return useSyncExternalStore(
+    adhkarStore.subscribe,
+    adhkarStore.getSnapshot,
+    adhkarStore.getServerSnapshot,
+  );
+}
+
+/** Counts one repetition and stops at the dhikr's required total. */
+export function incrementAdhkar(key: string, target: number): void {
+  const today = dateKey();
+  const current = adhkarStore.getSnapshot();
+  const counts = current.date === today ? { ...current.counts } : {};
+  const value = counts[key] ?? 0;
+
+  if (value >= target) return;
+
+  counts[key] = Math.min(target, value + 1);
+  writeJson(ADHKAR_KEY, { date: today, counts });
+  adhkarStore.invalidate();
+}
+
+export function resetAdhkarToday(): void {
+  writeJson(ADHKAR_KEY, { date: dateKey(), counts: {} });
+  adhkarStore.invalidate();
+}
+
+export type TarteelSession = {
+  id: string;
+  surah: number;
+  from: number;
+  to: number;
+  mastered: boolean;
+  createdAt: number;
+};
+
+const TARTEEL_KEY = 'mishkat:tarteel';
+const EMPTY_TARTEEL: TarteelSession[] = [];
+
+const tarteelStore = createStore<TarteelSession[]>(
+  TARTEEL_KEY,
+  (raw) =>
+    Array.isArray(raw)
+      ? raw
+          .filter(
+            (item): item is TarteelSession =>
+              Boolean(item) &&
+              typeof item.id === 'string' &&
+              typeof item.surah === 'number' &&
+              typeof item.from === 'number' &&
+              typeof item.to === 'number' &&
+              typeof item.mastered === 'boolean' &&
+              typeof item.createdAt === 'number',
+          )
+          .slice(0, 200)
+      : EMPTY_TARTEEL,
+  EMPTY_TARTEEL,
+);
+
+export function useTarteelSessions(): TarteelSession[] {
+  return useSyncExternalStore(
+    tarteelStore.subscribe,
+    tarteelStore.getSnapshot,
+    tarteelStore.getServerSnapshot,
+  );
+}
+
+export function saveTarteelSession(
+  session: Omit<TarteelSession, 'id' | 'createdAt'>,
+): TarteelSession {
+  const saved: TarteelSession = {
+    ...session,
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    createdAt: Date.now(),
+  };
+
+  writeJson(TARTEEL_KEY, [saved, ...tarteelStore.getSnapshot()].slice(0, 200));
+  tarteelStore.invalidate();
+  return saved;
+}
+
+export function clearTarteelSessions(): void {
+  writeJson(TARTEEL_KEY, []);
+  tarteelStore.invalidate();
+}
+
+export type WirdProgress = {
+  /** Days where the Quran portion, adhkar and hadith were all completed. */
+  days: string[];
+  /** Days the reader marked the daily hadith as read. */
+  hadithDays: string[];
+};
+
+const WIRD_KEY = 'mishkat:wird';
+const EMPTY_WIRD: WirdProgress = { days: [], hadithDays: [] };
+
+function parseDateList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string =>
+          typeof item === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item),
+      ),
+    ),
+  ]
+    .sort()
+    .slice(-400);
+}
+
+function parseWird(raw: unknown): WirdProgress {
+  if (!raw || typeof raw !== 'object') return EMPTY_WIRD;
+  const value = raw as Partial<WirdProgress>;
+
+  return {
+    days: parseDateList(value.days),
+    hadithDays: parseDateList(value.hadithDays),
+  };
+}
+
+const wirdStore = createStore<WirdProgress>(WIRD_KEY, parseWird, EMPTY_WIRD);
+
+export function useWirdProgress(): WirdProgress {
+  return useSyncExternalStore(
+    wirdStore.subscribe,
+    wirdStore.getSnapshot,
+    wirdStore.getServerSnapshot,
+  );
+}
+
+export function setHadithReadToday(read: boolean): void {
+  const today = dateKey();
+  const current = wirdStore.getSnapshot();
+  const hadithDays = read
+    ? [...new Set([...current.hadithDays, today])].sort()
+    : current.hadithDays.filter((day) => day !== today);
+
+  writeJson(WIRD_KEY, { ...current, hadithDays });
+  wirdStore.invalidate();
+}
+
+export function markWirdDay(day: string = dateKey()): void {
+  const current = wirdStore.getSnapshot();
+  if (current.days.includes(day)) return;
+
+  writeJson(WIRD_KEY, {
+    ...current,
+    days: [...current.days, day].sort().slice(-400),
+  });
+  wirdStore.invalidate();
+}
+

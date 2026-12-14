@@ -2,21 +2,36 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { CloseIcon, MenuIcon, SearchIcon, SparkleIcon } from '@/components/icons';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  MenuIcon,
+  SearchIcon,
+  SparkleIcon,
+} from '@/components/icons';
 import { LogoMark } from '@/components/ornaments';
 import { SearchDialog } from '@/components/search-dialog';
 import { ThemeToggle } from '@/components/theme-toggle';
 
-const navItems = [
+const primaryNav = [
   { href: '/', label: 'الرئيسية' },
   { href: '/mushaf', label: 'المصحف' },
+  { href: '/wird', label: 'الورد اليومي' },
+  { href: '/search', label: 'البحث' },
+];
+
+const moreNav = [
   { href: '/khatmah', label: 'الختمة' },
   { href: '/prayer', label: 'المواقيت' },
-  { href: '/search', label: 'البحث' },
+  { href: '/hadith', label: 'الأحاديث' },
+  { href: '/adhkar', label: 'الأذكار' },
+  { href: '/tarteel', label: 'تدريب الترتيل' },
   { href: '/reciters', label: 'القرّاء' },
   { href: '/bookmarks', label: 'المحفوظات' },
 ];
+
+const mobileNav = [...primaryNav, ...moreNav];
 
 function isActive(pathname: string, href: string): boolean {
   if (href === '/') return pathname === '/';
@@ -28,6 +43,8 @@ export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : '';
@@ -35,6 +52,28 @@ export function SiteHeader() {
       document.body.style.overflow = '';
     };
   }, [open]);
+
+  // Close the "more" menu on outside click or Escape.
+  useEffect(() => {
+    if (!moreOpen) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false);
+    };
+
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreOpen]);
 
   // Global shortcut: Ctrl/Cmd + K opens search from anywhere.
   useEffect(() => {
@@ -48,6 +87,8 @@ export function SiteHeader() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const moreActive = moreNav.some((item) => isActive(pathname, item.href));
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-xl">
@@ -68,7 +109,7 @@ export function SiteHeader() {
         </Link>
 
         <nav className="hidden items-center gap-1 xl:flex" aria-label="التنقل الرئيسي">
-          {navItems.map((item) => {
+          {primaryNav.map((item) => {
             const active = isActive(pathname, item.href);
             return (
               <Link
@@ -84,6 +125,55 @@ export function SiteHeader() {
               </Link>
             );
           })}
+
+          <div ref={moreRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((value) => !value)}
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              aria-controls="more-menu"
+              className={`inline-flex items-center gap-1 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                moreActive || moreOpen
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-muted hover:bg-foreground/5 hover:text-foreground'
+              }`}
+            >
+              المزيد
+              <ChevronDownIcon
+                size={14}
+                className={`transition-transform ${moreOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {moreOpen ? (
+              <div
+                id="more-menu"
+                role="menu"
+                aria-label="أدوات إضافية"
+                className="absolute end-0 top-full mt-2 w-60 rounded-2xl border border-border bg-surface p-2 shadow-lift"
+              >
+                {moreNav.map((item) => {
+                  const active = isActive(pathname, item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      role="menuitem"
+                      onClick={() => setMoreOpen(false)}
+                      className={`block rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                        active
+                          ? 'bg-primary/10 text-primary'
+                          : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground'
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
         </nav>
 
         <div className="flex items-center gap-1.5">
@@ -117,16 +207,16 @@ export function SiteHeader() {
       </div>
 
       {open ? (
-        <div className="fixed inset-x-0 top-[74px] z-50 border-t border-border bg-background/98 px-4 pb-8 pt-4 backdrop-blur-xl xl:hidden">
+        <div className="fixed inset-x-0 top-[74px] z-50 max-h-[calc(100dvh-74px)] overflow-y-auto border-t border-border bg-background/98 px-4 pb-8 pt-4 backdrop-blur-xl xl:hidden">
           <nav className="flex flex-col gap-1" aria-label="قائمة الجوال">
-            {navItems.map((item) => {
+            {mobileNav.map((item) => {
               const active = isActive(pathname, item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={() => setOpen(false)}
-                  className={`rounded-2xl px-4 py-3.5 text-base font-medium transition-colors ${
+                  className={`rounded-2xl px-4 py-3 text-base font-medium transition-colors ${
                     active
                       ? 'bg-primary/10 text-primary'
                       : 'text-foreground/80 hover:bg-foreground/5'

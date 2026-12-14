@@ -1,7 +1,22 @@
 import Link from 'next/link';
-import { ArrowLeftIcon, BookOpenIcon, CalendarIcon, CompassIcon } from '@/components/icons';
+import {
+  ArrowLeftIcon,
+  BookOpenIcon,
+  CalendarIcon,
+  CompassIcon,
+  MicIcon,
+  ScrollIcon,
+  SparkleIcon,
+  SunIcon,
+} from '@/components/icons';
 
 const tools = [
+  {
+    href: '/wird',
+    icon: SparkleIcon,
+    title: 'الورد اليومي',
+    description: 'صفحة القرآن، أذكار الصباح والمساء، وحديث اليوم في لوحة واحدة مع سلسلة إنجازك.',
+  },
   {
     href: '/khatmah',
     icon: CalendarIcon,
@@ -13,6 +28,24 @@ const tools = [
     icon: CompassIcon,
     title: 'المواقيت والقبلة',
     description: 'مواقيت الصلوات الخمس حسب مدينتك، واتجاه القبلة من موقعك.',
+  },
+  {
+    href: '/hadith',
+    icon: ScrollIcon,
+    title: 'مكتبة الأحاديث',
+    description: 'رياض الصالحين والأربعون النووية والقدسية، مع بحث عربي وقراءة مريحة.',
+  },
+  {
+    href: '/adhkar',
+    icon: SunIcon,
+    title: 'الأذكار والأدعية',
+    description: 'حصن المسلم كاملًا بعدّاد تكرار يُحفظ على جهازك ويُصفَّر مع كل يوم جديد.',
+  },
+  {
+    href: '/tarteel',
+    icon: MicIcon,
+    title: 'تدريب الترتيل',
+    description: 'استمع لقارئ مرجعي، سجّل تلاوتك، ثم قارن وقيّم نفسك دون رفع الصوت لأي خادم.',
   },
   {
     href: '/surah/1',
@@ -37,7 +70,7 @@ export function StudyTools() {
         </p>
       </div>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {tools.map((tool) => {
           const Icon = tool.icon;
           return (
