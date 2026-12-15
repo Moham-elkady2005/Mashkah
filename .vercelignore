@@ -1,0 +1,11 @@
+# Native projects and their source art are not part of the web deployment.
+android/
+ios/
+assets/
+capacitor-www/
+.github/
+
+# Local and generated files
+.next/
+node_modules/
+*.log
