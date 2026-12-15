@@ -7,14 +7,15 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type TouchEvent as ReactTouchEvent,
 } from 'react';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BookOpenIcon,
   CheckIcon,
+  ChevronDownIcon,
   CloseIcon,
   ExpandIcon,
   PaletteIcon,
@@ -57,7 +58,7 @@ type MushafViewerProps = {
 const ZOOM_LEVELS = [100, 125, 150, 175, 200];
 
 const SELECT_CLASS =
-  'h-9 max-w-full min-w-0 rounded-full border border-border bg-surface px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-accent/50';
+  'h-10 w-full min-w-0 rounded-xl border border-border bg-surface px-3 text-[11px] text-foreground outline-none transition-colors focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 sm:text-xs';
 
 function PageNavLink({
   target,
@@ -65,18 +66,26 @@ function PageNavLink({
   disabled,
   label,
   children,
+  compact = false,
 }: {
   target: number;
   basePath: string;
   disabled: boolean;
   label: string;
   children: ReactNode;
+  compact?: boolean;
 }) {
-  const className = 'btn btn-outline gap-1.5 !px-3 !py-2 text-xs';
+  const className = compact
+    ? 'icon-btn size-10 shrink-0'
+    : 'btn btn-outline gap-1.5 !px-3 !py-2 text-xs';
 
   if (disabled) {
     return (
-      <span className={`${className} pointer-events-none opacity-40`} aria-disabled="true">
+      <span
+        className={`${className} pointer-events-none opacity-35`}
+        aria-disabled="true"
+        aria-label={label}
+      >
         {children}
       </span>
     );
@@ -120,16 +129,18 @@ export function MushafViewer({
   const [zoomIndex, setZoomIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [jump, setJump] = useState(String(page));
+  const [jumpOpen, setJumpOpen] = useState(false);
   const [shared, setShared] = useState(false);
   const [uiPage, setUiPage] = useState(page);
-  const touchStartX = useRef<number | null>(null);
+  const swipeStart = useRef<{ x: number; y: number; pointerId: number } | null>(null);
 
-  // Reset viewer-only state when the page changes, without an effect.
+  // Reset viewer-only state when the page changes, without an effect. The
+  // fullscreen view stays open so swiping there turns pages in place.
   if (uiPage !== page) {
     setUiPage(page);
     setZoomIndex(0);
-    setExpanded(false);
     setJump(String(page));
+    setJumpOpen(false);
     setShared(false);
   }
 
@@ -246,183 +257,228 @@ export function MushafViewer({
     }
   };
 
-  const handleTouchStart = (event: ReactTouchEvent) => {
-    touchStartX.current = event.touches[0]?.clientX ?? null;
+  const handlePointerDown = (event: ReactPointerEvent) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    swipeStart.current = {
+      x: event.clientX,
+      y: event.clientY,
+      pointerId: event.pointerId,
+    };
   };
 
-  const handleTouchEnd = (event: ReactTouchEvent) => {
-    const start = touchStartX.current;
-    touchStartX.current = null;
+  const handlePointerUp = (event: ReactPointerEvent) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
 
-    if (start === null || expanded || zoom > 100) return;
+    if (!start || start.pointerId !== event.pointerId) return;
+    if (!expanded && zoom > 100) return;
 
-    const delta = (event.changedTouches[0]?.clientX ?? start) - start;
-    if (Math.abs(delta) < 60) return;
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
 
-    if (delta < 0 && page < totalPages) goToPage(page + 1);
-    if (delta > 0 && page > 1) goToPage(page - 1);
+    // Ignore vertical scrolling and short taps; a page turn needs a deliberate
+    // horizontal drag.
+    if (Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.4) return;
+
+    if (deltaX < 0 && page < totalPages) goToPage(page + 1);
+    if (deltaX > 0 && page > 1) goToPage(page - 1);
   };
+
+  const handlePointerCancel = () => {
+    swipeStart.current = null;
+  };
+
+  // Zoom + fullscreen + share. Rendered inside the toolbar on desktop and
+  // under the page on phones, where vertical space is scarce.
+  const viewControls = (
+    <>
+      <div className="flex items-center gap-0.5 rounded-full border border-border/70 px-1 py-0.5">
+        <button
+          type="button"
+          onClick={() => setZoomIndex((index) => Math.max(0, index - 1))}
+          disabled={zoomIndex === 0}
+          className="icon-btn size-8 disabled:pointer-events-none disabled:opacity-35"
+          aria-label="تصغير الصفحة"
+          title="تصغير"
+        >
+          <ZoomOutIcon size={15} />
+        </button>
+
+        <span className="w-9 text-center text-[10px] font-medium text-muted">
+          {toArabicDigits(zoom)}٪
+        </span>
+
+        <button
+          type="button"
+          onClick={() => setZoomIndex((index) => Math.min(ZOOM_LEVELS.length - 1, index + 1))}
+          disabled={zoomIndex === ZOOM_LEVELS.length - 1}
+          className="icon-btn size-8 disabled:pointer-events-none disabled:opacity-35"
+          aria-label="تكبير الصفحة"
+          title="تكبير"
+        >
+          <ZoomInIcon size={15} />
+        </button>
+      </div>
+
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="icon-btn size-9"
+          aria-label="عرض الصفحة بحجم كبير"
+          title="عرض كبير"
+        >
+          <ExpandIcon size={16} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleShare()}
+          className="icon-btn size-9"
+          aria-label={shared ? 'تم نسخ رابط الصفحة' : 'مشاركة الصفحة'}
+          title={shared ? 'تم نسخ الرابط' : 'مشاركة الصفحة'}
+        >
+          {shared ? <CheckIcon size={16} className="text-primary" /> : <ShareIcon size={16} />}
+        </button>
+        <span className="sr-only" role="status">
+          {shared ? 'تم نسخ رابط الصفحة' : ''}
+        </span>
+      </div>
+    </>
+  );
+
+  const swipeHint = (
+    <p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-muted sm:hidden">
+      <ArrowRightIcon size={12} />
+      اسحب يمينًا أو يسارًا لتقليب الصفحة
+      <ArrowLeftIcon size={12} />
+    </p>
+  );
 
   return (
     <div
-      className={`mx-auto w-full max-w-4xl px-3 pt-6 sm:px-6 ${
-        audioVisible ? 'pb-44 sm:pb-36' : 'pb-16'
+      className={`mx-auto w-full max-w-5xl px-3 pt-4 sm:px-6 sm:pt-6 ${
+        audioVisible ? 'pb-44 sm:pb-36' : 'pb-12 sm:pb-16'
       }`}
     >
       <div className="surface-card p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <PageNavLink
-              target={page - 1}
-              basePath={basePath}
-              disabled={page <= 1}
-              label="الصفحة السابقة"
-            >
-              <ArrowRightIcon size={14} />
-              <span className="hidden sm:inline">السابقة</span>
-            </PageNavLink>
+        <div className="flex items-center gap-2">
+          <PageNavLink
+            target={page - 1}
+            basePath={basePath}
+            disabled={page <= 1}
+            label="الصفحة السابقة"
+            compact
+          >
+            <ArrowRightIcon size={18} />
+          </PageNavLink>
 
-            <span className="chip !text-foreground">
+          <div className="flex min-w-0 flex-1 flex-col items-center">
+            <span className="text-xs font-semibold text-foreground sm:text-sm">
               صفحة {toArabicDigits(page)}{' '}
-              <span className="text-muted">/ {toArabicDigits(totalPages)}</span>
+              <span className="font-normal text-muted">/ {toArabicDigits(totalPages)}</span>
             </span>
-
-            <PageNavLink
-              target={page + 1}
-              basePath={basePath}
-              disabled={page >= totalPages}
-              label="الصفحة التالية"
-            >
-              <span className="hidden sm:inline">التالية</span>
-              <ArrowLeftIcon size={14} />
-            </PageNavLink>
+            <span className="mt-0.5 truncate text-[10px] text-muted">
+              الجزء {toArabicDigits(meta.juz)} ·{' '}
+              {meta.surahs.map((surah) => surah.name).join(' · ')}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setZoomIndex((index) => Math.max(0, index - 1))}
-              disabled={zoomIndex === 0}
-              className="icon-btn size-8 disabled:pointer-events-none disabled:opacity-35"
-              aria-label="تصغير الصفحة"
-              title="تصغير"
+          <PageNavLink
+            target={page + 1}
+            basePath={basePath}
+            disabled={page >= totalPages}
+            label="الصفحة التالية"
+            compact
+          >
+            <ArrowLeftIcon size={18} />
+          </PageNavLink>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setJumpOpen((open) => !open)}
+          aria-expanded={jumpOpen}
+          aria-controls="mushaf-jump"
+          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-border/70 py-1.5 text-[10px] font-medium text-muted transition-colors hover:text-foreground sm:hidden"
+        >
+          الانتقال إلى صفحة أو جزء أو سورة
+          <ChevronDownIcon
+            size={13}
+            className={`transition-transform ${jumpOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+
+        <div id="mushaf-jump" className={`mt-3 ${jumpOpen ? 'block' : 'hidden'} sm:block`}>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <select
+              value={selectedSurah}
+              onChange={(event) => {
+                const surah = surahStarts.find((item) => String(item.number) === event.target.value);
+                if (surah) goToPage(surah.page);
+              }}
+              className={SELECT_CLASS}
+              aria-label="الانتقال إلى سورة"
             >
-              <ZoomOutIcon size={16} />
-            </button>
+              {surahStarts.map((surah) => (
+                <option key={surah.number} value={String(surah.number)}>
+                  سورة {surah.name} — ص {toArabicDigits(surah.page)}
+                </option>
+              ))}
+            </select>
 
-            <span className="w-10 text-center text-[11px] font-medium text-muted">
-              {toArabicDigits(zoom)}٪
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setZoomIndex((index) => Math.min(ZOOM_LEVELS.length - 1, index + 1))}
-              disabled={zoomIndex === ZOOM_LEVELS.length - 1}
-              className="icon-btn size-8 disabled:pointer-events-none disabled:opacity-35"
-              aria-label="تكبير الصفحة"
-              title="تكبير"
+            <select
+              value={String(meta.juz)}
+              onChange={(event) => {
+                const juz = juzStarts.find((item) => String(item.juz) === event.target.value);
+                if (juz) goToPage(juz.page);
+              }}
+              className={SELECT_CLASS}
+              aria-label="الانتقال إلى جزء"
             >
-              <ZoomInIcon size={16} />
-            </button>
+              {juzStarts.map((juz) => (
+                <option key={juz.juz} value={String(juz.juz)}>
+                  الجزء {toArabicDigits(juz.juz)} — ص {toArabicDigits(juz.page)}
+                </option>
+              ))}
+            </select>
 
-            <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
-
-            <button
-              type="button"
-              onClick={() => setExpanded(true)}
-              className="icon-btn size-8"
-              aria-label="عرض الصفحة بحجم كبير"
-              title="عرض كبير"
-            >
-              <ExpandIcon size={16} />
-            </button>
-
-            <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
-
-            <button
-              type="button"
-              onClick={() => void handleShare()}
-              className="icon-btn size-8"
-              aria-label={shared ? 'تم نسخ رابط الصفحة' : 'مشاركة الصفحة'}
-              title={shared ? 'تم نسخ الرابط' : 'مشاركة الصفحة'}
-            >
-              {shared ? (
-                <CheckIcon size={16} className="text-primary" />
-              ) : (
-                <ShareIcon size={16} />
-              )}
-            </button>
-            <span className="sr-only" role="status">
-              {shared ? 'تم نسخ رابط الصفحة' : ''}
-            </span>
+            <form onSubmit={handleJump} className="col-span-2 flex items-center gap-1.5 sm:col-span-1">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={totalPages}
+                value={jump}
+                onChange={(event) => setJump(event.target.value)}
+                className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 text-center text-xs text-foreground outline-none transition-colors focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 sm:w-20 sm:flex-none"
+                aria-label="رقم الصفحة"
+                title="رقم الصفحة"
+                placeholder="صفحة"
+              />
+              <button type="submit" className="btn btn-outline h-10 shrink-0 !px-4 text-[11px]">
+                انتقال
+              </button>
+            </form>
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-          <select
-            value={selectedSurah}
-            onChange={(event) => {
-              const surah = surahStarts.find((item) => String(item.number) === event.target.value);
-              if (surah) goToPage(surah.page);
-            }}
-            className={SELECT_CLASS}
-            aria-label="الانتقال إلى سورة"
-          >
-            {surahStarts.map((surah) => (
-              <option key={surah.number} value={String(surah.number)}>
-                سورة {surah.name} — ص {toArabicDigits(surah.page)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={String(meta.juz)}
-            onChange={(event) => {
-              const juz = juzStarts.find((item) => String(item.juz) === event.target.value);
-              if (juz) goToPage(juz.page);
-            }}
-            className={SELECT_CLASS}
-            aria-label="الانتقال إلى جزء"
-          >
-            {juzStarts.map((juz) => (
-              <option key={juz.juz} value={String(juz.juz)}>
-                الجزء {toArabicDigits(juz.juz)} — ص {toArabicDigits(juz.page)}
-              </option>
-            ))}
-          </select>
-
-          <form onSubmit={handleJump} className="flex items-center gap-1">
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={totalPages}
-              value={jump}
-              onChange={(event) => setJump(event.target.value)}
-              className="h-9 w-20 rounded-full border border-border bg-surface px-3 text-center text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-              aria-label="رقم الصفحة"
-              title="رقم الصفحة"
-            />
-            <button type="submit" className="btn btn-outline !px-3 !py-2 text-xs">
-              انتقال
-            </button>
-          </form>
-
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:mt-3 sm:gap-2">
           <Link
             href={mushafPagePath(page, isTajweed ? 'plain' : 'tajweed')}
-            className={`btn !px-4 !py-2 text-xs ${
+            className={`btn h-9 justify-center gap-1.5 !px-2 text-[10px] sm:h-10 sm:text-xs ${
               isTajweed ? 'btn-outline' : 'btn-outline border-accent/40 text-accent'
             }`}
             prefetch
           >
-            {isTajweed ? <BookOpenIcon size={15} /> : <PaletteIcon size={15} />}
-            {isTajweed ? 'الوضع العادي' : 'المصحف الملون'}
+            {isTajweed ? <BookOpenIcon size={14} /> : <PaletteIcon size={14} />}
+            <span className="truncate">{isTajweed ? 'الوضع العادي' : 'المصحف الملون'}</span>
           </Link>
 
           <button
             type="button"
             onClick={handleListen}
-            className="btn btn-outline ms-auto !px-4 !py-2 text-xs"
+            className="btn btn-outline h-9 justify-center gap-1.5 !px-2 text-[10px] sm:h-10 sm:text-xs"
             aria-label={
               playingThisPage
                 ? 'إيقاف الاستماع للصفحة'
@@ -438,23 +494,25 @@ export function MushafViewer({
             ) : (
               <PlayIcon size={14} />
             )}
-            {playingThisPage
-              ? 'إيقاف الاستماع'
-              : listeningThisPage
-                ? 'متابعة الاستماع'
-                : 'استمع للصفحة'}
+            <span className="truncate">
+              {playingThisPage ? 'إيقاف' : listeningThisPage ? 'متابعة' : 'استمع'}
+            </span>
           </button>
 
-          <Link href={readingHref} className="btn btn-primary !px-4 !py-2 text-xs">
-            <BookOpenIcon size={15} />
-            اقرأ واستمع
+          <Link
+            href={readingHref}
+            className="btn btn-primary h-9 justify-center gap-1.5 !px-2 text-[10px] sm:h-10 sm:text-xs"
+          >
+            <BookOpenIcon size={14} />
+            <span className="truncate">اقرأ واستمع</span>
           </Link>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="chip">الجزء {toArabicDigits(meta.juz)}</span>
+        <div className="mt-2 hidden items-center justify-between gap-2 sm:flex">{viewControls}</div>
+
+        <div className="mt-2 hidden items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex">
           {meta.surahs.map((surah) => (
-            <span key={surah.number} className="chip">
+            <span key={surah.number} className="chip shrink-0">
               سورة {surah.name} · {toArabicDigits(surah.fromAyah)}–{toArabicDigits(surah.toAyah)}
             </span>
           ))}
@@ -462,13 +520,13 @@ export function MushafViewer({
       </div>
 
       <div
-        className={`relative mx-auto mt-4 w-full overflow-hidden rounded-[1.5rem] border border-border p-2 shadow-2xl shadow-black/10 sm:p-3 ${
+        className={`relative mx-auto mt-3 w-full overflow-hidden rounded-[1.35rem] border border-border p-1.5 shadow-2xl shadow-black/10 sm:mt-4 sm:rounded-[1.5rem] sm:p-3 ${
           isTajweed ? 'max-w-xl' : 'max-w-3xl'
         } ${isTajweed && theme === 'dark' ? 'bg-[#0D0F12]' : 'bg-white'}`}
       >
         {!loaded && !failed ? (
           <div
-            className="pointer-events-none absolute inset-2 z-10 animate-pulse rounded-[1.1rem] bg-foreground/[0.06]"
+            className="pointer-events-none absolute inset-1.5 z-10 animate-pulse rounded-[1.1rem] bg-foreground/[0.06] sm:inset-3"
             aria-hidden="true"
           />
         ) : null}
@@ -486,9 +544,10 @@ export function MushafViewer({
         ) : (
           <div
             className="overflow-x-auto"
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-            style={{ touchAction: zoom > 100 ? 'auto' : 'pan-y' }}
+            onPointerDown={handlePointerDown}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            style={{ touchAction: zoom > 100 ? 'pan-x pan-y' : 'pan-y' }}
           >
             <img
               key={imageUrl}
@@ -499,9 +558,15 @@ export function MushafViewer({
               loading="eager"
               fetchPriority="high"
               decoding="async"
+              draggable={false}
+              // A cached image can finish loading before hydration, in which
+              // case onLoad never fires and the page would stay transparent.
+              ref={(node) => {
+                if (node?.complete && node.naturalWidth > 0) setLoadedUrl(imageUrl);
+              }}
               onLoad={() => setLoadedUrl(imageUrl)}
               onError={() => setFailedUrl(imageUrl)}
-              className={`block h-auto max-w-none select-none rounded-[1.1rem] transition-opacity duration-300 ${
+              className={`block h-auto max-h-[calc(100dvh-17rem)] max-w-none select-none rounded-[1.1rem] object-contain transition-opacity duration-300 sm:max-h-none ${
                 loaded ? 'opacity-100' : 'opacity-0'
               }`}
               style={{ width: `${zoom}%` }}
@@ -510,13 +575,17 @@ export function MushafViewer({
         )}
       </div>
 
-      <div className="mt-4 flex items-center justify-between gap-2">
+      {swipeHint}
+
+      <div className="mt-3 flex items-center justify-between gap-2 sm:hidden">{viewControls}</div>
+
+      <div className="mt-3 flex items-center justify-between gap-2">
         <PageNavLink
-              target={page - 1}
-              basePath={basePath}
-              disabled={page <= 1}
-              label="الصفحة السابقة"
-            >
+          target={page - 1}
+          basePath={basePath}
+          disabled={page <= 1}
+          label="الصفحة السابقة"
+        >
           <ArrowRightIcon size={15} />
           الصفحة السابقة
         </PageNavLink>
@@ -526,11 +595,11 @@ export function MushafViewer({
         </span>
 
         <PageNavLink
-              target={page + 1}
-              basePath={basePath}
-              disabled={page >= totalPages}
-              label="الصفحة التالية"
-            >
+          target={page + 1}
+          basePath={basePath}
+          disabled={page >= totalPages}
+          label="الصفحة التالية"
+        >
           الصفحة التالية
           <ArrowLeftIcon size={15} />
         </PageNavLink>
@@ -549,7 +618,7 @@ export function MushafViewer({
         </details>
       ) : null}
 
-      <p className="mt-6 text-center text-[11px] leading-relaxed text-muted/80">
+      <p className="mt-5 text-center text-[10px] leading-relaxed text-muted/80 sm:mt-6 sm:text-[11px]">
         {isTajweed
           ? 'صور المصحف الملون (تجويد KFGQPC V4) من مجمع الملك فهد لطباعة المصحف الشريف، عبر Quranic Universal Library — ترقيم المصحف المدني ٦٠٤ صفحة.'
           : 'صور صفحات المصحف من مشروع Quran SVG (رخصة MIT)، مشتقة من صفحات مجمع الملك فهد لطباعة المصحف الشريف — ترقيم المصحف المدني ٦٠٤ صفحة.'}
@@ -557,7 +626,7 @@ export function MushafViewer({
 
       {expanded ? (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-3 backdrop-blur-sm"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-2 backdrop-blur-sm sm:p-3"
           role="dialog"
           aria-modal="true"
           aria-label={`صفحة ${toArabicDigits(page)} ${
@@ -571,13 +640,22 @@ export function MushafViewer({
             onClick={() => setExpanded(false)}
           />
 
-          <img
-            src={imageUrl}
-            alt={imageAlt}
-            className={`relative max-h-[92vh] w-auto max-w-[92vw] rounded-lg object-contain shadow-2xl ${
-              isTajweed && theme === 'dark' ? 'bg-[#0D0F12]' : 'bg-white'
-            }`}
-          />
+          <div
+            className="relative flex max-h-[94dvh] w-full items-center justify-center"
+            onPointerDown={handlePointerDown}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            style={{ touchAction: 'pan-y' }}
+          >
+            <img
+              src={imageUrl}
+              alt={imageAlt}
+              draggable={false}
+              className={`max-h-[92dvh] w-auto max-w-full select-none rounded-lg object-contain shadow-2xl ${
+                isTajweed && theme === 'dark' ? 'bg-[#0D0F12]' : 'bg-white'
+              }`}
+            />
+          </div>
 
           <button
             type="button"
@@ -588,6 +666,30 @@ export function MushafViewer({
           >
             <CloseIcon size={18} />
           </button>
+
+          <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-3 text-white/80">
+            <PageNavLink
+              target={page - 1}
+              basePath={basePath}
+              disabled={page <= 1}
+              label="الصفحة السابقة"
+              compact
+            >
+              <ArrowRightIcon size={18} />
+            </PageNavLink>
+            <span className="text-[11px]">
+              {toArabicDigits(page)} / {toArabicDigits(totalPages)}
+            </span>
+            <PageNavLink
+              target={page + 1}
+              basePath={basePath}
+              disabled={page >= totalPages}
+              label="الصفحة التالية"
+              compact
+            >
+              <ArrowLeftIcon size={18} />
+            </PageNavLink>
+          </div>
         </div>
       ) : null}
     </div>

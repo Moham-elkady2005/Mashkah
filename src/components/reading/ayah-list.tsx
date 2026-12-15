@@ -313,7 +313,10 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
                   <AyahStar value={ayah.numberInSurah} className="size-[1.25em]" />
                 </button>
 
-                <span className="invisible pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 opacity-0 transition-all group-hover:visible group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+                {/* Hidden with `display` rather than `visibility` so the 122px
+                    popover does not widen the page when it is closed — on a
+                    phone that shifted the whole reading view sideways. */}
+                <span className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden -translate-x-1/2 group-hover:block group-hover:pointer-events-auto group-focus-within:block group-focus-within:pointer-events-auto">
                   <AyahActions
                     playing={playingThisAyah}
                     bookmarked={bookmarked}

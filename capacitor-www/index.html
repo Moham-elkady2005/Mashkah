@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c4a3b" />
+    <title>مشكاة</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: #f7f3e9;
+        --foreground: #16231e;
+        --muted: #68756d;
+        --primary: #0c4a3b;
+        --accent: #b9923c;
+        --surface: #fffdf7;
+        --border: #e2d9c5;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: #060f0c;
+          --foreground: #efe9da;
+          --muted: #98a69e;
+          --primary: #4fa98b;
+          --accent: #d6b25e;
+          --surface: #0a1713;
+          --border: #1d3129;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--background);
+        color: var(--foreground);
+        font-family: "Segoe UI", "Noto Naskh Arabic", Tahoma, sans-serif;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100dvh;
+        padding: 32px 24px calc(32px + env(safe-area-inset-bottom));
+        text-align: center;
+      }
+      main { max-width: 22rem; }
+      .mark {
+        display: inline-flex;
+        width: 84px;
+        height: 84px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 24px;
+        background: var(--primary);
+        box-shadow: 0 18px 40px rgba(12, 74, 59, 0.22);
+      }
+      .mark svg { width: 56px; height: 56px; }
+      h1 {
+        margin: 22px 0 0;
+        font-size: 26px;
+        letter-spacing: -0.01em;
+      }
+      .sub {
+        margin: 6px 0 0;
+        font-size: 11px;
+        letter-spacing: 0.28em;
+        color: var(--muted);
+      }
+      .card {
+        margin-top: 26px;
+        padding: 18px 20px;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--surface);
+        font-size: 13px;
+        line-height: 1.9;
+        color: var(--muted);
+      }
+      .card strong { color: var(--foreground); font-weight: 600; }
+      .rule {
+        width: 64px;
+        height: 1px;
+        margin: 22px auto 0;
+        background: linear-gradient(to left, transparent, var(--accent), transparent);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="mark">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M16 52V32c0-8.8 7.2-16 16-16s16 7.2 16 16v20" fill="none" stroke="#e8d6a8" stroke-width="2.6" stroke-linecap="round" />
+          <path d="M21.5 52V32.8c0-5.8 4.7-10.5 10.5-10.5s10.5 4.7 10.5 10.5V52" fill="none" stroke="#e8d6a8" stroke-width="1.1" opacity="0.45" />
+          <path d="M32 24.5 34.7 30l6.1.9-4.4 4.4 1 6.1-5.4-3-5.4 3 1-6.1-4.4-4.4 6.1-.9L32 24.5Z" fill="#e8d6a8" />
+          <circle cx="32" cy="49" r="1.7" fill="#e8d6a8" opacity="0.65" />
+        </svg>
+      </span>
+      <h1>مشكاة</h1>
+      <p class="sub">القرآن الكريم</p>
+
+      <div class="card">
+        <strong>جارٍ فتح المصحف…</strong><br />
+        إذا لم يبدأ التحميل تلقائيًا، تحقّق من اتصالك بالإنترنت ثم أعد فتح التطبيق.
+      </div>
+
+      <div class="rule"></div>
+    </main>
+  </body>
+</html>

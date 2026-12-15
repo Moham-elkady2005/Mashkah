@@ -8,6 +8,7 @@ import { RecitersShowcase } from '@/components/reciters-showcase';
 import { StudyTools } from '@/components/study-tools';
 import { SurahIndex } from '@/components/surah-index';
 import { fetchAyah } from '@/lib/api';
+import { getJuzStartPages } from '@/lib/mushaf';
 import { getSurahMeta, stripBasmala, surahs } from '@/lib/quran';
 
 const dailyVerseRefs = [
@@ -73,7 +74,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <SurahIndex surahs={surahs} />
+      <SurahIndex surahs={surahs} juzStarts={getJuzStartPages()} />
       <StudyTools />
       <RecitersShowcase />
       <Features />

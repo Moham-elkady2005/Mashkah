@@ -16,12 +16,18 @@ import {
 import { dataUrlToFile, readFontFamilies, renderAyahImage, type AyahImageResult } from '@/lib/ayah-image';
 import { stripBasmala, toArabicDigits, type Ayah, type Surah } from '@/lib/quran';
 import { removeAyahNote, saveAyahNote, useAyahNote, useHydrated } from '@/lib/storage';
+import {
+  DEFAULT_TAFSIR_EDITION,
+  TAFSIR_EDITIONS,
+  getTafsirEdition,
+} from '@/lib/tafsir-editions';
 
 export type StudyTab = 'tafsir' | 'translation' | 'notes' | 'image';
 
 type AyahStudy = {
   tafsir: string | null;
   translation: string | null;
+  edition: string;
 };
 
 type StudyState =
@@ -32,34 +38,46 @@ type StudyState =
 /** Survives panel closes so reopening the same ayah never refetches. */
 const studyCache = new Map<string, AyahStudy>();
 
-function useAyahStudy(surah: number, ayah: number, enabled: boolean): StudyState {
-  const key = `${surah}:${ayah}`;
-  const [state, setState] = useState<StudyState>(() => {
-    const cached = studyCache.get(key);
-    return cached ? { status: 'ready', data: cached } : { status: 'loading' };
-  });
+function readCached(key: string): StudyState {
+  const cached = studyCache.get(key);
+  return cached ? { status: 'ready', data: cached } : { status: 'loading' };
+}
+
+function useAyahStudy(
+  surah: number,
+  ayah: number,
+  edition: string,
+  enabled: boolean,
+): StudyState {
+  const key = `${surah}:${ayah}:${edition}`;
+  // The key travels with the state, so switching ayah or edition shows the
+  // skeleton immediately instead of the previous text.
+  const [entry, setEntry] = useState(() => ({ key, state: readCached(key) }));
+  const state = entry.key === key ? entry.state : readCached(key);
 
   useEffect(() => {
     if (!enabled || studyCache.has(key)) return;
 
     const controller = new AbortController();
 
-    fetch(`/api/ayah?surah=${surah}&ayah=${ayah}`, { signal: controller.signal })
+    fetch(`/api/ayah?surah=${surah}&ayah=${ayah}&edition=${edition}`, {
+      signal: controller.signal,
+    })
       .then((response) => {
         if (!response.ok) throw new Error('تعذر تحميل التفسير');
         return response.json() as Promise<AyahStudy>;
       })
       .then((data) => {
         studyCache.set(key, data);
-        setState({ status: 'ready', data });
+        setEntry({ key, state: { status: 'ready', data } });
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;
-        setState({ status: 'error' });
+        setEntry({ key, state: { status: 'error' } });
       });
 
     return () => controller.abort();
-  }, [ayah, enabled, key, surah]);
+  }, [ayah, edition, enabled, key, surah]);
 
   return state;
 }
@@ -81,9 +99,10 @@ type AyahStudyPanelProps = {
 export function AyahStudyPanel({ surah, ayah, initialTab, onClose }: AyahStudyPanelProps) {
   const hydrated = useHydrated();
   const [tab, setTab] = useState<StudyTab>(initialTab);
+  const [edition, setEdition] = useState(DEFAULT_TAFSIR_EDITION);
   const closeRef = useRef<HTMLButtonElement>(null);
   const text = stripBasmala(ayah.text, surah.number, ayah.numberInSurah);
-  const study = useAyahStudy(surah.number, ayah.numberInSurah, tab !== 'notes');
+  const study = useAyahStudy(surah.number, ayah.numberInSurah, edition, tab !== 'notes');
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -118,7 +137,7 @@ export function AyahStudyPanel({ surah, ayah, initialTab, onClose }: AyahStudyPa
         role="dialog"
         aria-modal="true"
         aria-label={`تفسير سورة ${surah.name} — الآية ${toArabicDigits(ayah.numberInSurah)}`}
-        className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[1.75rem] border border-border bg-surface shadow-lift sm:max-h-[82vh] sm:rounded-[1.75rem]"
+        className="relative flex max-h-[88vh] w-full min-w-0 max-w-2xl flex-col overflow-hidden rounded-t-[1.75rem] border border-border bg-surface shadow-lift sm:max-h-[82vh] sm:rounded-[1.75rem]"
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-4">
           <div className="min-w-0">
@@ -149,7 +168,7 @@ export function AyahStudyPanel({ surah, ayah, initialTab, onClose }: AyahStudyPa
           </p>
         </div>
 
-        <div role="tablist" aria-label="محتوى الآية" className="flex gap-1 px-4 pt-3">
+        <div role="tablist" aria-label="محتوى الآية" className="flex gap-1 overflow-x-auto px-3 pt-3">
           {tabs.map((item) => {
             const active = tab === item.value;
             const Icon = item.icon;
@@ -161,13 +180,13 @@ export function AyahStudyPanel({ surah, ayah, initialTab, onClose }: AyahStudyPa
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(item.value)}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+                className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:text-xs ${
                   active
                     ? 'bg-primary/10 text-primary'
                     : 'text-muted hover:bg-foreground/5 hover:text-foreground'
                 }`}
               >
-                <Icon size={15} />
+                <Icon size={15} className="max-[380px]:hidden" />
                 {item.label}
               </button>
             );
@@ -175,7 +194,9 @@ export function AyahStudyPanel({ surah, ayah, initialTab, onClose }: AyahStudyPa
         </div>
 
         <div className="min-h-[9rem] flex-1 overflow-y-auto px-5 py-4">
-          {tab === 'tafsir' ? <TafsirTab study={study} /> : null}
+          {tab === 'tafsir' ? (
+            <TafsirTab study={study} edition={edition} onEditionChange={setEdition} />
+          ) : null}
           {tab === 'translation' ? <TranslationTab study={study} /> : null}
           {tab === 'notes' ? (
             <NotesTab key={`${surah.number}:${ayah.numberInSurah}`} surah={surah} ayah={ayah} />
@@ -217,17 +238,61 @@ function LoadError() {
   );
 }
 
-function TafsirTab({ study }: { study: StudyState }) {
-  if (study.status === 'loading') return <Skeleton />;
-  if (study.status === 'error') return <LoadError />;
-  if (!study.data.tafsir) {
-    return <p className="text-sm text-muted">لا يوجد تفسير مسجّل لهذه الآية.</p>;
-  }
+function TafsirTab({
+  study,
+  edition,
+  onEditionChange,
+}: {
+  study: StudyState;
+  edition: string;
+  onEditionChange: (edition: string) => void;
+}) {
+  const current = getTafsirEdition(edition) ?? TAFSIR_EDITIONS[0];
 
   return (
     <div>
-      <p className="text-[15px] leading-8 text-foreground/90">{study.data.tafsir}</p>
-      <p className="mt-4 text-[10px] text-muted">المصدر: التفسير الميسر</p>
+      <div
+        role="group"
+        aria-label="اختيار التفسير"
+        className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1"
+      >
+        {TAFSIR_EDITIONS.map((item) => {
+          const active = item.id === edition;
+
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onEditionChange(item.id)}
+              title={item.fullName}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                active
+                  ? 'border-accent/50 bg-accent/10 text-accent'
+                  : 'border-border bg-surface text-muted hover:border-accent/40 hover:text-foreground'
+              }`}
+            >
+              {item.name}
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="mt-2 text-[10px] leading-5 text-muted">
+        {current.fullName} — {current.author}
+      </p>
+      <p className="mt-0.5 text-[10px] leading-5 text-muted/75">{current.note}</p>
+
+      <div className="mt-3">
+        {study.status === 'loading' ? <Skeleton /> : null}
+        {study.status === 'error' ? <LoadError /> : null}
+        {study.status === 'ready' && !study.data.tafsir ? (
+          <p className="text-sm text-muted">لا يوجد تفسير مسجّل لهذه الآية في هذا الكتاب.</p>
+        ) : null}
+        {study.status === 'ready' && study.data.tafsir ? (
+          <p className="text-[15px] leading-8 text-foreground/90">{study.data.tafsir}</p>
+        ) : null}
+      </div>
     </div>
   );
 }
