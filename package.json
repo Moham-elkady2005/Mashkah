@@ -20,7 +20,7 @@
     "@capacitor/ios": "^9.2.0",
     "@capacitor/splash-screen": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2",
-    "next": "16.4.3",
+    "next": "16.5.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
@@ -31,7 +31,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.5.1",
     "sharp": "^0.35.6",
     "tailwindcss": "^4",
     "typescript": "^5"
