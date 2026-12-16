@@ -1,11 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  ArrowLeftIcon,
   BookmarkIcon,
   BookOpenIcon,
   CheckIcon,
+  CloseIcon,
   CopyIcon,
+  ImageIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -63,14 +67,36 @@ function useSurahTranslations(surah: number, enabled: boolean): Record<number, s
   return enabled ? data : null;
 }
 
+/**
+ * Phones and tablets cannot hover, so the floating ayah toolbar is replaced by
+ * a bottom sheet that opens on tap. The initial value is `false` to keep the
+ * server render identical; the media query settles it right after hydration.
+ */
+function useTouchInput() {
+  const [touch, setTouch] = useState(false);
+
+  useEffect(() => {
+    const query = window.matchMedia('(hover: none), (pointer: coarse)');
+    const sync = () => setTouch(query.matches);
+
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+
+  return touch;
+}
+
 export function AyahList({ surah, memorizing = false }: AyahListProps) {
   const { settings } = useSettings();
   const { currentAyah, isPlaying, playAyah, toggle } = useAudio();
   const bookmarks = useBookmarksSnapshot();
   const translations = useSurahTranslations(surah.number, settings.showTranslation);
+  const touch = useTouchInput();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [sharedKey, setSharedKey] = useState<string | null>(null);
   const [study, setStudy] = useState<{ ayah: Ayah; tab: StudyTab } | null>(null);
+  const [sheet, setSheet] = useState<{ ayah: Ayah; text: string } | null>(null);
   const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
   const [wasMemorizing, setWasMemorizing] = useState(memorizing);
   const mushafRef = useRef<HTMLDivElement>(null);
@@ -274,7 +300,13 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
               id={`ayah-${ayah.numberInSurah}`}
               data-ayah-number={ayah.numberInSurah}
               aria-current={active ? 'true' : undefined}
-              onClick={hidden ? () => reveal(ayah.numberInSurah) : undefined}
+              onClick={() => {
+                if (hidden) {
+                  reveal(ayah.numberInSurah);
+                  return;
+                }
+                if (touch) setSheet({ ayah, text });
+              }}
               className={`ayah-inline group relative scroll-mt-40 rounded-[0.4em] px-[0.06em] transition-colors ${
                 active ? 'bg-accent/[0.13]' : 'hover:bg-foreground/[0.04]'
               } ${hidden ? 'cursor-pointer' : ''} ${
@@ -295,6 +327,13 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
                     event.stopPropagation();
                     if (hidden) {
                       reveal(ayah.numberInSurah);
+                      return;
+                    }
+                    // On touch screens the star opens the action sheet; the
+                    // sheet's first button starts the recitation. Hovering the
+                    // toolbar is not an option on a phone.
+                    if (touch) {
+                      setSheet({ ayah, text });
                       return;
                     }
                     if (active) toggle();
@@ -359,7 +398,231 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
           onClose={() => setStudy(null)}
         />
       ) : null}
+
+      {sheet ? (
+        <AyahActionSheet
+          surah={surah}
+          ayah={sheet.ayah}
+          text={sheet.text}
+          playing={currentAyah?.numberInSurah === sheet.ayah.numberInSurah && isPlaying}
+          bookmarked={isBookmarked(bookmarks, surah.number, sheet.ayah.numberInSurah)}
+          copied={copiedKey === `${surah.number}:${sheet.ayah.numberInSurah}`}
+          shared={sharedKey === `${surah.number}:${sheet.ayah.numberInSurah}`}
+          onClose={() => setSheet(null)}
+          onPlay={() => {
+            if (currentAyah?.numberInSurah === sheet.ayah.numberInSurah && isPlaying) toggle();
+            else playAyah(sheet.ayah);
+            setSheet(null);
+          }}
+          onBookmark={() => handleBookmark(sheet.ayah, sheet.text)}
+          onCopy={() => void handleCopy(sheet.ayah, sheet.text)}
+          onShare={() => void handleShare(sheet.ayah, sheet.text)}
+          onTafsir={() => {
+            const target = sheet.ayah;
+            setSheet(null);
+            setStudy({ ayah: target, tab: 'tafsir' });
+          }}
+          onNote={() => {
+            const target = sheet.ayah;
+            setSheet(null);
+            setStudy({ ayah: target, tab: 'notes' });
+          }}
+          onImage={() => {
+            const target = sheet.ayah;
+            setSheet(null);
+            setStudy({ ayah: target, tab: 'image' });
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+type AyahActionSheetProps = {
+  surah: Surah;
+  ayah: Ayah;
+  text: string;
+  playing: boolean;
+  bookmarked: boolean;
+  copied: boolean;
+  shared: boolean;
+  onClose: () => void;
+  onPlay: () => void;
+  onBookmark: () => void;
+  onCopy: () => void;
+  onShare: () => void;
+  onTafsir: () => void;
+  onNote: () => void;
+  onImage: () => void;
+};
+
+/**
+ * Phone-only bottom sheet with every action for one ayah. It replaces the
+ * hover popover, which can never open on a touch screen because tapping does
+ * not trigger `:hover` or `:focus-within` on most mobile browsers.
+ */
+function AyahActionSheet({
+  surah,
+  ayah,
+  text,
+  playing,
+  bookmarked,
+  copied,
+  shared,
+  onClose,
+  onPlay,
+  onBookmark,
+  onCopy,
+  onShare,
+  onTafsir,
+  onNote,
+  onImage,
+}: AyahActionSheetProps) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus({ preventScroll: true });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      previousFocus?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center">
+      <button
+        type="button"
+        aria-label="إغلاق قائمة الآية"
+        onClick={onClose}
+        className="sheet-backdrop absolute inset-0 cursor-default bg-black/45 backdrop-blur-[2px]"
+      />
+
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`إجراءات الآية ${toArabicDigits(ayah.numberInSurah)} من سورة ${surah.name}`}
+        className="sheet-panel relative w-full max-w-md rounded-t-[1.7rem] border border-border bg-surface shadow-2xl sm:mb-6 sm:rounded-[1.7rem]"
+        style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+      >
+        <span aria-hidden="true" className="mx-auto mt-2.5 block h-1 w-9 rounded-full bg-foreground/15" />
+
+        <div className="flex items-start justify-between gap-3 px-5 pt-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">
+              سورة {surah.name} — الآية {toArabicDigits(ayah.numberInSurah)}
+            </p>
+            <p className="mt-1 line-clamp-1 text-[11px] leading-5 text-muted">{text}</p>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            className="icon-btn size-8 shrink-0 rounded-full border border-border"
+            aria-label="إغلاق"
+          >
+            <CloseIcon size={15} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onTafsir}
+          className="mx-4 mt-4 flex w-[calc(100%-2rem)] items-center gap-3 rounded-2xl border border-accent/30 bg-accent/[0.07] px-4 py-3 text-start transition-colors active:bg-accent/15"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
+            <BookOpenIcon size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-foreground">التفسير</span>
+            <span className="mt-0.5 block text-[11px] leading-5 text-muted">
+              الميسر والسعدي والبغوي وابن كثير
+            </span>
+          </span>
+          <ArrowLeftIcon size={16} className="shrink-0 text-muted" />
+        </button>
+
+        <div className="mt-3 grid grid-cols-3 gap-2 px-4">
+          <SheetAction
+            icon={playing ? <PauseIcon size={19} /> : <PlayIcon size={19} />}
+            label={playing ? 'إيقاف' : 'استماع'}
+            active={playing}
+            onClick={onPlay}
+          />
+          <SheetAction
+            icon={<BookmarkIcon size={19} filled={bookmarked} />}
+            label={bookmarked ? 'محفوظة' : 'حفظ'}
+            active={bookmarked}
+            onClick={onBookmark}
+          />
+          <SheetAction
+            icon={copied ? <CheckIcon size={19} /> : <CopyIcon size={19} />}
+            label={copied ? 'تم النسخ' : 'نسخ'}
+            active={copied}
+            onClick={onCopy}
+          />
+          <SheetAction
+            icon={shared ? <CheckIcon size={19} /> : <ShareIcon size={19} />}
+            label={shared ? 'تم النسخ' : 'مشاركة'}
+            active={shared}
+            onClick={onShare}
+          />
+          <SheetAction
+            icon={<PencilIcon size={19} />}
+            label="ملاحظة"
+            onClick={onNote}
+          />
+          <SheetAction
+            icon={<ImageIcon size={19} />}
+            label="صورة"
+            onClick={onImage}
+          />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function SheetAction({
+  icon,
+  label,
+  active = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active || undefined}
+      className={`flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-[11px] font-medium transition-colors active:scale-[0.98] ${
+        active
+          ? 'border-accent/40 bg-accent/[0.08] text-accent'
+          : 'border-border text-foreground/80 active:bg-foreground/5'
+      }`}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }
 

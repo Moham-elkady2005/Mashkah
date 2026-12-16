@@ -27,7 +27,7 @@ export function SettingsMenu() {
         <SlidersIcon size={19} />
       </summary>
 
-      <div className="absolute end-0 top-full z-50 mt-2 w-[19rem] rounded-2xl border border-border bg-surface p-4 shadow-lift">
+      <div className="absolute end-0 top-full z-50 mt-2 max-h-[calc(100dvh-8rem)] w-[19rem] max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-surface p-4 shadow-lift max-sm:end-auto max-sm:left-1/2 max-sm:-translate-x-1/2">
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold">إعدادات القراءة</p>
           <button

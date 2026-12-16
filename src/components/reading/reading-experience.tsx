@@ -159,7 +159,7 @@ function ReadingLayout({
             <ArrowRightIcon size={19} />
           </Link>
 
-          <div className="me-auto min-w-0">
+          <div className="min-w-0 flex-1 basis-0">
             <p className="truncate font-display text-sm font-semibold text-foreground">
               سورة {surah.name}
             </p>
@@ -171,7 +171,7 @@ function ReadingLayout({
           <ReciterSelect
             value={reciterId}
             onChange={onReciterChange}
-            className="order-last w-full sm:order-none sm:w-56"
+            className="order-last min-w-0 flex-1 basis-40 sm:order-none sm:w-56 sm:flex-none"
           />
           <SettingsMenu />
 
@@ -198,7 +198,7 @@ function ReadingLayout({
           <button
             type="button"
             onClick={toggle}
-            className="btn btn-primary !px-4 !py-2.5 text-xs"
+            className="btn btn-primary order-last shrink-0 !px-4 !py-2.5 text-xs sm:order-none"
             aria-label={isPlaying ? 'إيقاف تلاوة السورة' : 'تشغيل السورة'}
           >
             {isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
@@ -208,31 +208,31 @@ function ReadingLayout({
       </div>
 
       <div className="mx-auto w-full max-w-4xl px-3 pt-5 sm:px-6 sm:pt-8">
-        <header className="relative overflow-hidden rounded-[1.75rem] border border-border bg-surface px-5 py-9 text-center shadow-soft sm:px-8 sm:py-12">
+        <header className="relative overflow-hidden rounded-[1.5rem] border border-border bg-surface px-4 py-5 text-center shadow-soft sm:rounded-[1.75rem] sm:px-8 sm:py-12">
           <div className="pattern-bg pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
-          <CornerOrnament className="pointer-events-none absolute -right-3 -top-3 w-28 text-accent/30" />
-          <CornerOrnament className="pointer-events-none absolute -bottom-3 -left-3 w-28 rotate-180 text-accent/30" />
+          <CornerOrnament className="pointer-events-none absolute -right-3 -top-3 w-20 text-accent/30 sm:w-28" />
+          <CornerOrnament className="pointer-events-none absolute -bottom-3 -left-3 w-20 rotate-180 text-accent/30 sm:w-28" />
 
           <div className="relative">
             <span className="chip">
               {revelationLabel(surah.revelationType)} · ترتيبها {toArabicDigits(surah.number)}
             </span>
 
-            <h1 className="mt-4 font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">
+            <h1 className="mt-3 font-display text-3xl font-semibold leading-tight text-foreground sm:mt-4 sm:text-5xl">
               سورة {surah.name}
             </h1>
 
-            <p className="mt-2 text-[10px] uppercase tracking-[0.35em] text-muted">
+            <p className="mt-2 hidden text-[10px] uppercase tracking-[0.35em] text-muted sm:block">
               {surah.englishName}
             </p>
 
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 sm:mt-5">
               <span className="chip">{toArabicDigits(surah.numberOfAyahs)} آية</span>
               <span className="chip">الجزء {toArabicDigits(surah.ayahs[0]?.juz ?? 1)}</span>
-              <span className="chip">رواية حفص عن عاصم</span>
+              <span className="chip hidden sm:inline-flex">رواية حفص عن عاصم</span>
             </div>
 
-            {hasBasmala(surah.number) ? <Bismillah className="mt-8" /> : null}
+            {hasBasmala(surah.number) ? <Bismillah className="mt-5 sm:mt-8" /> : null}
           </div>
         </header>
 

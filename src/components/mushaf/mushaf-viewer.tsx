@@ -133,6 +133,8 @@ export function MushafViewer({
   const [shared, setShared] = useState(false);
   const [uiPage, setUiPage] = useState(page);
   const swipeStart = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const pageSurfaceRef = useRef<HTMLDivElement>(null);
+  const expandedSurfaceRef = useRef<HTMLDivElement>(null);
 
   // Reset viewer-only state when the page changes, without an effect. The
   // fullscreen view stays open so swiping there turns pages in place.
@@ -258,6 +260,9 @@ export function MushafViewer({
   };
 
   const handlePointerDown = (event: ReactPointerEvent) => {
+    // Touch is handled by the native touch listeners below; pointer events can
+    // be cancelled by the browser as soon as a swipe drifts vertically.
+    if (event.pointerType === 'touch') return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     swipeStart.current = {
       x: event.clientX,
@@ -287,6 +292,109 @@ export function MushafViewer({
   const handlePointerCancel = () => {
     swipeStart.current = null;
   };
+
+  // Finger swipes: decide the gesture direction in the first few pixels of
+  // movement and stop vertical scrolling once it is clearly horizontal. This
+  // keeps a slightly diagonal thumb swipe working on phones, which browser
+  // pointer events otherwise cancel the moment scrolling starts.
+  useEffect(() => {
+    const surfaces = [pageSurfaceRef.current, expandedSurfaceRef.current].filter(
+      (surface): surface is HTMLDivElement => surface !== null,
+    );
+
+    const cleanups = surfaces.map((surface) => {
+      const image = surface.querySelector('img');
+      let tracking = false;
+      let axis: 'h' | 'v' | null = null;
+      let startX = 0;
+      let startY = 0;
+      let lastX = 0;
+      let lastY = 0;
+
+      const clearTransform = () => {
+        if (image) image.style.transform = '';
+      };
+
+      const onTouchStart = (event: TouchEvent) => {
+        if (event.touches.length !== 1) {
+          tracking = false;
+          clearTransform();
+          return;
+        }
+        if (!expanded && zoom > 100) return;
+        const touch = event.touches[0];
+        startX = lastX = touch.clientX;
+        startY = lastY = touch.clientY;
+        axis = null;
+        tracking = true;
+      };
+
+      const onTouchMove = (event: TouchEvent) => {
+        if (!tracking) return;
+        const touch = event.touches[0];
+        if (!touch) return;
+        lastX = touch.clientX;
+        lastY = touch.clientY;
+        const dx = lastX - startX;
+        const dy = lastY - startY;
+
+        if (!axis) {
+          if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+          axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
+        }
+
+        if (axis === 'v') return;
+        if (event.cancelable) event.preventDefault();
+        if (image) {
+          image.style.transform = `translateX(${Math.max(-72, Math.min(72, dx))}px)`;
+        }
+      };
+
+      const finish = (event: TouchEvent) => {
+        if (!tracking) return;
+        tracking = false;
+        clearTransform();
+
+        const touch = event.changedTouches[0];
+        if (touch) {
+          lastX = touch.clientX;
+          lastY = touch.clientY;
+        }
+        if (axis === 'v') return;
+
+        const dx = lastX - startX;
+        const dy = lastY - startY;
+        if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+
+        // RTL: the next page lies to the left, so dragging left turns forward.
+        if (dx < 0 && page < totalPages) goToPage(page + 1);
+        if (dx > 0 && page > 1) goToPage(page - 1);
+      };
+
+      const onTouchCancel = () => {
+        tracking = false;
+        axis = null;
+        clearTransform();
+      };
+
+      surface.addEventListener('touchstart', onTouchStart, { passive: true });
+      surface.addEventListener('touchmove', onTouchMove, { passive: false });
+      surface.addEventListener('touchend', finish, { passive: true });
+      surface.addEventListener('touchcancel', onTouchCancel, { passive: true });
+
+      return () => {
+        clearTransform();
+        surface.removeEventListener('touchstart', onTouchStart);
+        surface.removeEventListener('touchmove', onTouchMove);
+        surface.removeEventListener('touchend', finish);
+        surface.removeEventListener('touchcancel', onTouchCancel);
+      };
+    });
+
+    return () => {
+      for (const cleanup of cleanups) cleanup();
+    };
+  });
 
   // Zoom + fullscreen + share. Rendered inside the toolbar on desktop and
   // under the page on phones, where vertical space is scarce.
@@ -348,10 +456,10 @@ export function MushafViewer({
   );
 
   const swipeHint = (
-    <p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-muted sm:hidden">
-      <ArrowRightIcon size={12} />
-      اسحب يمينًا أو يسارًا لتقليب الصفحة
-      <ArrowLeftIcon size={12} />
+    <p className="mx-auto mt-3 flex w-fit items-center justify-center gap-1.5 rounded-full border border-accent/25 bg-accent/[0.07] px-3 py-1.5 text-[11px] font-medium text-accent sm:hidden">
+      <ArrowRightIcon size={13} />
+      اسحب بيدك يمينًا أو يسارًا لتقليب الصفحة
+      <ArrowLeftIcon size={13} />
     </p>
   );
 
@@ -472,7 +580,19 @@ export function MushafViewer({
             prefetch
           >
             {isTajweed ? <BookOpenIcon size={14} /> : <PaletteIcon size={14} />}
-            <span className="truncate">{isTajweed ? 'الوضع العادي' : 'المصحف الملون'}</span>
+            <span className="truncate">
+              {isTajweed ? (
+                <>
+                  <span className="sm:hidden">العادي</span>
+                  <span className="hidden sm:inline">الوضع العادي</span>
+                </>
+              ) : (
+                <>
+                  <span className="sm:hidden">الملون</span>
+                  <span className="hidden sm:inline">المصحف الملون</span>
+                </>
+              )}
+            </span>
           </Link>
 
           <button
@@ -543,6 +663,7 @@ export function MushafViewer({
           </div>
         ) : (
           <div
+            ref={pageSurfaceRef}
             className="overflow-x-auto"
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
@@ -641,6 +762,7 @@ export function MushafViewer({
           />
 
           <div
+            ref={expandedSurfaceRef}
             className="relative flex max-h-[94dvh] w-full items-center justify-center"
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
