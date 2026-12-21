@@ -7,14 +7,29 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Release signing is read from environment variables in CI, or from an
+// untracked android/key.properties file for local builds.
+def keyProperties = new Properties()
+def keyPropertiesFile = rootProject.file('key.properties')
+if (keyPropertiesFile.exists()) {
+    keyPropertiesFile.withInputStream { keyProperties.load(it) }
+}
+
+def releaseKeystorePath = System.getenv('MASHKAH_KEYSTORE_FILE') ?: keyProperties.getProperty('storeFile')
+def releaseKeystorePassword = System.getenv('MASHKAH_KEYSTORE_PASSWORD') ?: keyProperties.getProperty('storePassword')
+def releaseKeyAlias = System.getenv('MASHKAH_KEY_ALIAS') ?: keyProperties.getProperty('keyAlias')
+def releaseKeyPassword = System.getenv('MASHKAH_KEY_PASSWORD') ?: keyProperties.getProperty('keyPassword')
+def appVersionCode = (System.getenv('MASHKAH_VERSION_CODE') ?: '1').toInteger()
+def appVersionName = System.getenv('MASHKAH_VERSION_NAME') ?: '1.0.0'
+
 android {
     namespace = "app.mashkah.quran"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "app.mashkah.quran"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +37,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (releaseKeystorePath) {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            if (releaseKeystorePath) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

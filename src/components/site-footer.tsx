@@ -101,7 +101,13 @@ export async function SiteFooter() {
 
         <div className="flex flex-col items-center justify-between gap-4 text-center text-xs text-muted sm:flex-row sm:text-start">
           <p>﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ ﴾</p>
-          <p>صُنع بمحبة لخدمة كتاب الله · {toArabicDigits(year)}</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <p>صُنع بمحبة لخدمة كتاب الله · {toArabicDigits(year)}</p>
+            <span aria-hidden="true">·</span>
+            <Link href="/privacy" className="transition-colors hover:text-primary">
+              سياسة الخصوصية
+            </Link>
+          </div>
         </div>
       </div>
     </footer>
