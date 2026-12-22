@@ -24,6 +24,31 @@ export type Surah = SurahMeta & {
   ayahs: Ayah[];
 };
 
+/** One printed Madani mushaf page as it appears inside a single surah. */
+export type AyahPage = {
+  page: number;
+  ayahs: Ayah[];
+};
+
+/**
+ * Splits a surah into the mushaf pages it spans. Ayahs stay whole, so turning
+ * a page never cuts a verse in half.
+ */
+export function groupAyahsByPage(ayahs: Ayah[]): AyahPage[] {
+  const pages: AyahPage[] = [];
+
+  for (const ayah of ayahs) {
+    const last = pages[pages.length - 1];
+    if (last && last.page === ayah.page) {
+      last.ayahs.push(ayah);
+    } else {
+      pages.push({ page: ayah.page, ayahs: [ayah] });
+    }
+  }
+
+  return pages;
+}
+
 export const surahs = surahsData as SurahMeta[];
 
 export function getSurahMeta(number: number): SurahMeta | undefined {

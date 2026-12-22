@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -21,7 +21,7 @@ import {
   type Surah,
 } from '@/lib/quran';
 import { getReciter, reciters } from '@/lib/reciters';
-import { useHydrated, useUrlParam, writeLastRead } from '@/lib/storage';
+import { useHydrated, useUrlParam } from '@/lib/storage';
 import { AudioPlayer } from './audio-player';
 import { AudioProvider, useAudio } from './audio-provider';
 import { AyahList } from './ayah-list';
@@ -78,77 +78,33 @@ function ReadingLayout({
   reciterId: string;
   onReciterChange: (id: string) => void;
 }) {
-  const { isPlaying, toggle, next, previous } = useAudio();
-  const readingRef = useRef<HTMLDivElement>(null);
+  const { isPlaying, toggle } = useAudio();
   const [memorizing, setMemorizing] = useState(false);
   const previousSurah = surah.number > 1 ? getSurahMeta(surah.number - 1) : undefined;
   const nextSurah = surah.number < 114 ? getSurahMeta(surah.number + 1) : undefined;
 
-  // Keyboard shortcuts: space toggles playback, arrows move between ayahs.
+  // Keyboard shortcut: space toggles playback. Turning pages lives in
+  // AyahList, which owns the current page of the reading card.
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) return;
+      if (event.code !== 'Space') return;
 
-      if (event.code === 'Space') {
-        event.preventDefault();
-        toggle();
-      } else if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        next();
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        previous();
-      }
+      event.preventDefault();
+      toggle();
     };
 
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [next, previous, toggle]);
-
-  // Track the ayah closest to the reading position for "continue reading".
-  useEffect(() => {
-    let timeout = 0;
-
-    const savePosition = () => {
-      if (timeout) window.clearTimeout(timeout);
-
-      timeout = window.setTimeout(() => {
-        timeout = 0;
-        const container = readingRef.current;
-        if (!container || container.getClientRects().length === 0) return;
-
-        const elements = container.querySelectorAll<HTMLElement>('[data-ayah-number]');
-        let currentAyah = 1;
-
-        for (const element of elements) {
-          if (element.getBoundingClientRect().top < window.innerHeight * 0.55) {
-            currentAyah = Number(element.dataset.ayahNumber) || currentAyah;
-          } else {
-            break;
-          }
-        }
-
-        writeLastRead({
-          surah: surah.number,
-          surahName: surah.name,
-          ayah: currentAyah,
-          at: Date.now(),
-        });
-      }, 400);
-    };
-
-    savePosition();
-    window.addEventListener('scroll', savePosition, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', savePosition);
-      if (timeout) window.clearTimeout(timeout);
-    };
-  }, [surah.name, surah.number]);
+  }, [toggle]);
 
   return (
-    <div ref={readingRef} className="pb-36 sm:pb-32">
-      <div className="sticky top-[74px] z-30 border-b border-border/70 bg-background/85 backdrop-blur-xl">
+    <div className="pb-36 sm:pb-32">
+      <div
+        data-reading-toolbar
+        className="sticky top-[74px] z-30 border-b border-border/70 bg-background/85 backdrop-blur-xl"
+      >
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-2 px-4 py-2.5 sm:gap-3 sm:px-6">
           <Link
             href="/#surahs"
@@ -236,7 +192,7 @@ function ReadingLayout({
           </div>
         </header>
 
-        <AyahList surah={surah} memorizing={memorizing} />
+        <AyahList key={surah.number} surah={surah} memorizing={memorizing} />
 
         <nav className="mt-6 grid gap-3 sm:grid-cols-2" aria-label="التنقل بين السور">
           {previousSurah ? (

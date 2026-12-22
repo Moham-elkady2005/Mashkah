@@ -1,9 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeftIcon,
+  ArrowRightIcon,
   BookmarkIcon,
   BookOpenIcon,
   CheckIcon,
@@ -17,11 +27,18 @@ import {
 } from '@/components/icons';
 import { AyahStar } from '@/components/ornaments';
 import { useSettings } from '@/components/providers';
-import { stripBasmala, toArabicDigits, type Ayah, type Surah } from '@/lib/quran';
+import {
+  groupAyahsByPage,
+  stripBasmala,
+  toArabicDigits,
+  type Ayah,
+  type Surah,
+} from '@/lib/quran';
 import {
   isBookmarked,
   toggleBookmark,
   useBookmarksSnapshot,
+  writeLastRead,
 } from '@/lib/storage';
 import { AyahStudyPanel, type StudyTab } from './ayah-study-panel';
 import { useAudio } from './audio-provider';
@@ -87,6 +104,13 @@ function useTouchInput() {
   return touch;
 }
 
+/** Where a new page should sit: right below the sticky reading toolbar. */
+function readingToolbarOffset(): number {
+  const toolbar = document.querySelector<HTMLElement>('[data-reading-toolbar]');
+  if (!toolbar) return 160;
+  return toolbar.getBoundingClientRect().bottom + 14;
+}
+
 export function AyahList({ surah, memorizing = false }: AyahListProps) {
   const { settings } = useSettings();
   const { currentAyah, isPlaying, playAyah, toggle } = useAudio();
@@ -99,7 +123,24 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
   const [sheet, setSheet] = useState<{ ayah: Ayah; text: string } | null>(null);
   const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
   const [wasMemorizing, setWasMemorizing] = useState(memorizing);
-  const mushafRef = useRef<HTMLDivElement>(null);
+
+  const pages = useMemo(() => groupAyahsByPage(surah.ayahs), [surah.ayahs]);
+  const pageCount = pages.length;
+  const [pageIndex, setPageIndex] = useState(0);
+  const pageIndexRef = useRef(0);
+  const pendingScrollRef = useRef<'top' | { ayah: number } | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const swipeGuardRef = useRef(false);
+  const swipeGuardTimer = useRef(0);
+  const [linkTarget, setLinkTarget] = useState<number | null>(null);
+  const handledLinkRef = useRef<number | null>(null);
+  const linkReadRef = useRef(false);
+
+  const currentPage = pages[Math.min(pageIndex, pageCount - 1)];
+  const firstAyahNumber = currentPage.ayahs[0]?.numberInSurah ?? 1;
+  const lastAyahNumber =
+    currentPage.ayahs[currentPage.ayahs.length - 1]?.numberInSurah ?? firstAyahNumber;
 
   // Leaving memorisation mode resets the reveals so the next session starts
   // hidden again. Adjusting during render avoids an extra effect render.
@@ -107,6 +148,10 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
     setWasMemorizing(memorizing);
     setRevealed(new Set());
   }
+
+  useEffect(() => {
+    pageIndexRef.current = pageIndex;
+  }, [pageIndex]);
 
   const reveal = (ayahNumber: number) => {
     setRevealed((current) => {
@@ -117,8 +162,44 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
     });
   };
 
+  const changePage = useCallback(
+    (target: number, pending: 'top' | { ayah: number } | null) => {
+      const clamped = Math.min(pageCount - 1, Math.max(0, target));
+      if (clamped === pageIndexRef.current) return false;
+
+      pageIndexRef.current = clamped;
+      pendingScrollRef.current = pending;
+      setPageIndex(clamped);
+      return true;
+    },
+    [pageCount],
+  );
+
+  const armSwipeGuard = useCallback(() => {
+    swipeGuardRef.current = true;
+    if (swipeGuardTimer.current) window.clearTimeout(swipeGuardTimer.current);
+    swipeGuardTimer.current = window.setTimeout(() => {
+      swipeGuardRef.current = false;
+    }, 400);
+  }, []);
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    return () => {
+      if (swipeGuardTimer.current) window.clearTimeout(swipeGuardTimer.current);
+    };
+  }, []);
+
+  const handleClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!swipeGuardRef.current) return;
+    swipeGuardRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  // Deep link: ?ayah=N or #ayah-N jumps to the page that holds the ayah and
+  // scrolls it into view once that page has rendered.
+  useEffect(() => {
+    if (linkReadRef.current) return;
 
     const hash = window.location.hash;
     const params = new URLSearchParams(window.location.search);
@@ -128,9 +209,29 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
 
     if (!rawAyah || !/^\d+$/.test(rawAyah)) return;
 
-    const findTarget = () =>
-      mushafRef.current?.querySelector<HTMLElement>(`[data-ayah-number="${rawAyah}"]`);
+    const ayahNumber = Number(rawAyah);
+    const targetIndex = pages.findIndex((page) =>
+      page.ayahs.some((ayah) => ayah.numberInSurah === ayahNumber),
+    );
+    if (targetIndex < 0) return;
 
+    // Jump after hydration paints, never during the server-matching render.
+    const frame = window.requestAnimationFrame(() => {
+      linkReadRef.current = true;
+      changePage(targetIndex, null);
+      setLinkTarget(ayahNumber);
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [changePage, pages]);
+
+  useEffect(() => {
+    if (linkTarget === null || handledLinkRef.current === linkTarget) return;
+
+    const findTarget = () =>
+      cardRef.current?.querySelector<HTMLElement>(`[data-ayah-number="${linkTarget}"]`);
+
+    // The target page may still be rendering after the deep-link page change.
     if (!findTarget()) return;
 
     let cancelled = false;
@@ -150,7 +251,11 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
       window.scrollTo({ top, behavior });
     };
 
-    const frame = window.requestAnimationFrame(() => align('smooth'));
+    const frame = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      handledLinkRef.current = linkTarget;
+      align('smooth');
+    });
 
     // The Arabic webfont swaps after the first paint and shifts the whole mushaf,
     // so realign once fonts are ready and the new layout has been painted (two
@@ -179,12 +284,62 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
       window.removeEventListener('touchstart', markInteracted);
       window.removeEventListener('keydown', markInteracted);
     };
-  }, []);
+  }, [linkTarget, pageIndex]);
+
+  // After a page turn: keep the address bar on the visible page and place the
+  // new page at the top of the reading area (or on the reciting ayah).
+  useEffect(() => {
+    const pending = pendingScrollRef.current;
+    if (!pending) return;
+    pendingScrollRef.current = null;
+
+    const page = pages[pageIndex];
+    if (!page) return;
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('ayah', String(page.ayahs[0]?.numberInSurah ?? 1));
+    url.hash = '';
+    window.history.replaceState(null, '', url);
+
+    const card = cardRef.current;
+    if (!card) return;
+
+    if (typeof pending === 'object') {
+      const target = card.querySelector<HTMLElement>(`[data-ayah-number="${pending.ayah}"]`);
+      if (target) {
+        const comfortableTop = Math.max(170, window.innerHeight * 0.3);
+        window.scrollTo({
+          top: target.getBoundingClientRect().top + window.scrollY - comfortableTop,
+          behavior: 'smooth',
+        });
+        return;
+      }
+    }
+
+    window.scrollTo({
+      top: Math.max(0, card.getBoundingClientRect().top + window.scrollY - readingToolbarOffset()),
+      behavior: 'auto',
+    });
+  }, [pageIndex, pages]);
+
+  // Follow the recitation across pages. The effect listens to the ayah only, so
+  // a reader who swipes away during playback is not snapped back until the
+  // reciter actually moves to another ayah.
+  useEffect(() => {
+    if (!settings.autoScroll || !currentAyah) return;
+
+    const targetIndex = pages.findIndex((page) =>
+      page.ayahs.some((ayah) => ayah.numberInSurah === currentAyah.numberInSurah),
+    );
+    if (targetIndex < 0) return;
+
+    changePage(targetIndex, { ayah: currentAyah.numberInSurah });
+  }, [changePage, currentAyah, pages, settings.autoScroll]);
 
   useEffect(() => {
     if (!settings.autoScroll || !currentAyah || !isPlaying) return;
 
-    const target = mushafRef.current?.querySelector<HTMLElement>(
+    const target = cardRef.current?.querySelector<HTMLElement>(
       `[data-ayah-number="${currentAyah.numberInSurah}"]`,
     );
     if (!target) return;
@@ -201,6 +356,248 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
       });
     }
   }, [currentAyah, isPlaying, settings.autoScroll]);
+
+  // Track the ayah closest to the reading position for "continue reading".
+  useEffect(() => {
+    let timeout = 0;
+
+    const savePosition = () => {
+      if (timeout) window.clearTimeout(timeout);
+
+      timeout = window.setTimeout(() => {
+        timeout = 0;
+        const container = cardRef.current;
+        if (!container || container.getClientRects().length === 0) return;
+
+        const elements = container.querySelectorAll<HTMLElement>('[data-ayah-number]');
+        let currentAyahNumber = currentPage.ayahs[0]?.numberInSurah ?? 1;
+
+        for (const element of elements) {
+          if (element.getBoundingClientRect().top < window.innerHeight * 0.55) {
+            currentAyahNumber = Number(element.dataset.ayahNumber) || currentAyahNumber;
+          } else {
+            break;
+          }
+        }
+
+        writeLastRead({
+          surah: surah.number,
+          surahName: surah.name,
+          ayah: currentAyahNumber,
+          at: Date.now(),
+        });
+      }, 400);
+    };
+
+    savePosition();
+    window.addEventListener('scroll', savePosition, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', savePosition);
+      if (timeout) window.clearTimeout(timeout);
+    };
+  }, [currentPage, surah.name, surah.number]);
+
+  // Keyboard page turning, matching the mushaf viewer: in RTL the next page
+  // lies to the left.
+  useEffect(() => {
+    if (pageCount < 2) return;
+
+    const handler = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        changePage(pageIndexRef.current + 1, 'top');
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        changePage(pageIndexRef.current - 1, 'top');
+      }
+    };
+
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [changePage, pageCount]);
+
+  // Desktop trackpads: a horizontal two-finger swipe turns the page too.
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || pageCount < 2) return;
+
+    let accumulated = 0;
+    let lastEvent = 0;
+    let lockedUntil = 0;
+
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.1) {
+        accumulated = 0;
+        return;
+      }
+
+      const now = performance.now();
+      if (event.cancelable) event.preventDefault();
+      if (now < lockedUntil) return;
+
+      if (now - lastEvent > 180) accumulated = 0;
+      lastEvent = now;
+      accumulated += event.deltaX;
+
+      if (Math.abs(accumulated) < 55) return;
+
+      const direction = accumulated > 0 ? 1 : -1;
+      accumulated = 0;
+      lockedUntil = now + 320;
+      changePage(pageIndexRef.current + direction, 'top');
+    };
+
+    card.addEventListener('wheel', onWheel, { passive: false });
+    return () => card.removeEventListener('wheel', onWheel);
+  }, [changePage, pageCount]);
+
+  // Finger swipes. The native listeners let us decide the gesture axis in the
+  // first few pixels and stop vertical scrolling only once it is clearly
+  // horizontal, which keeps a slightly diagonal thumb swipe working on phones.
+  useEffect(() => {
+    const surface = cardRef.current;
+    if (!surface || pageCount < 2) return;
+
+    let tracking = false;
+    let axis: 'h' | 'v' | null = null;
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let settleTimer = 0;
+
+    const resetContent = (animated: boolean) => {
+      const content = pageRef.current;
+      if (!content) return;
+
+      if (settleTimer) {
+        window.clearTimeout(settleTimer);
+        settleTimer = 0;
+      }
+
+      if (animated) {
+        content.style.transition = 'transform 160ms ease, opacity 160ms ease';
+        settleTimer = window.setTimeout(() => {
+          settleTimer = 0;
+          if (pageRef.current === content) content.style.transition = '';
+        }, 200);
+      } else {
+        content.style.transition = '';
+      }
+
+      content.style.transform = '';
+      content.style.opacity = '';
+    };
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        tracking = false;
+        resetContent(false);
+        return;
+      }
+
+      const touch = event.touches[0];
+      startX = lastX = touch.clientX;
+      startY = lastY = touch.clientY;
+      axis = null;
+      tracking = true;
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      if (!tracking) return;
+
+      const touch = event.touches[0];
+      if (!touch) return;
+
+      lastX = touch.clientX;
+      lastY = touch.clientY;
+      const dx = lastX - startX;
+      const dy = lastY - startY;
+
+      if (!axis) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
+      }
+
+      if (axis === 'v') return;
+      if (event.cancelable) event.preventDefault();
+
+      const content = pageRef.current;
+      if (!content) return;
+
+      const atStart = pageIndexRef.current === 0;
+      const atEnd = pageIndexRef.current === pageCount - 1;
+      const resisted = (atStart && dx > 0) || (atEnd && dx < 0) ? dx * 0.3 : dx;
+      const shift = Math.max(-88, Math.min(88, resisted));
+
+      content.style.transform = `translateX(${shift}px)`;
+      content.style.opacity = String(1 - Math.min(Math.abs(shift) / 88, 1) * 0.18);
+    };
+
+    const finish = (event: TouchEvent) => {
+      if (!tracking) return;
+      tracking = false;
+
+      const touch = event.changedTouches[0];
+      if (touch) {
+        lastX = touch.clientX;
+        lastY = touch.clientY;
+      }
+
+      if (axis === 'v') {
+        resetContent(false);
+        return;
+      }
+
+      const dx = lastX - startX;
+      const dy = lastY - startY;
+      const isSwipe = Math.abs(dx) >= 45 && Math.abs(dx) >= Math.abs(dy) * 1.2;
+
+      if (!isSwipe) {
+        resetContent(axis === 'h');
+        return;
+      }
+
+      resetContent(false);
+      armSwipeGuard();
+
+      // RTL: the next page lies to the left, so dragging left turns forward.
+      if (dx < 0) changePage(pageIndexRef.current + 1, 'top');
+      else changePage(pageIndexRef.current - 1, 'top');
+    };
+
+    const onTouchCancel = () => {
+      tracking = false;
+      axis = null;
+      resetContent(false);
+    };
+
+    surface.addEventListener('touchstart', onTouchStart, { passive: true });
+    surface.addEventListener('touchmove', onTouchMove, { passive: false });
+    surface.addEventListener('touchend', finish, { passive: true });
+    surface.addEventListener('touchcancel', onTouchCancel, { passive: true });
+
+    return () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      resetContent(false);
+      surface.removeEventListener('touchstart', onTouchStart);
+      surface.removeEventListener('touchmove', onTouchMove);
+      surface.removeEventListener('touchend', finish);
+      surface.removeEventListener('touchcancel', onTouchCancel);
+    };
+  }, [armSwipeGuard, changePage, pageCount]);
 
   const handleCopy = async (ayah: Ayah, text: string) => {
     const key = `${surah.number}:${ayah.numberInSurah}`;
@@ -253,7 +650,9 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
 
   return (
     <div
-      className="surface-card relative mt-4 px-4 py-7 sm:px-9 sm:py-9"
+      ref={cardRef}
+      onClickCapture={handleClickCapture}
+      className="surface-card relative mt-4 touch-pan-y px-4 py-7 sm:px-9 sm:py-9"
       style={{ '--quran-size': `${settings.fontSize}px` } as CSSProperties}
     >
       <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
@@ -282,8 +681,12 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
         </div>
       ) : null}
 
-      <div ref={mushafRef} className="mushaf-text quran-text relative text-foreground">
-        {surah.ayahs.map((ayah) => {
+      <div
+        key={pageIndex}
+        ref={pageRef}
+        className="mushaf-text quran-text animate-page-enter relative text-foreground"
+      >
+        {currentPage.ayahs.map((ayah) => {
           const text = stripBasmala(ayah.text, surah.number, ayah.numberInSurah);
           const active = currentAyah?.numberInSurah === ayah.numberInSurah;
           const playingThisAyah = active && isPlaying;
@@ -388,6 +791,61 @@ export function AyahList({ surah, memorizing = false }: AyahListProps) {
           );
         })}
       </div>
+
+      {pageCount > 1 ? (
+        <div className="relative mt-6 border-t border-accent/15 pt-4 sm:mt-8 sm:pt-5">
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => changePage(pageIndexRef.current - 1, 'top')}
+              disabled={pageIndex === 0}
+              className="icon-btn hidden size-8 border border-border/70 sm:inline-flex disabled:pointer-events-none disabled:opacity-30"
+              aria-label="الصفحة السابقة"
+              title="الصفحة السابقة"
+            >
+              <ArrowRightIcon size={15} />
+            </button>
+
+            <div className="text-center" aria-live="polite">
+              <span className="rounded-full border border-accent/25 bg-accent/[0.07] px-3 py-1 text-[11px] font-semibold text-accent">
+                صفحة {toArabicDigits(pageIndex + 1)}{' '}
+                <span className="font-normal text-muted">من {toArabicDigits(pageCount)}</span>
+              </span>
+              <p className="mt-1.5 text-[10px] text-muted">
+                {firstAyahNumber === lastAyahNumber
+                  ? `الآية ${toArabicDigits(firstAyahNumber)}`
+                  : `الآيات ${toArabicDigits(firstAyahNumber)} إلى ${toArabicDigits(lastAyahNumber)}`}
+                {' · '}
+                المصحف ص {toArabicDigits(currentPage.page)}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => changePage(pageIndexRef.current + 1, 'top')}
+              disabled={pageIndex === pageCount - 1}
+              className="icon-btn hidden size-8 border border-border/70 sm:inline-flex disabled:pointer-events-none disabled:opacity-30"
+              aria-label="الصفحة التالية"
+              title="الصفحة التالية"
+            >
+              <ArrowLeftIcon size={15} />
+            </button>
+          </div>
+
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] font-medium text-accent sm:hidden">
+            <ArrowRightIcon size={13} />
+            اسحب بيدك يمينًا أو يسارًا لتقليب الصفحة
+            <ArrowLeftIcon size={13} />
+          </p>
+          <p className="mt-3 hidden items-center justify-center gap-1.5 text-center text-[11px] text-muted sm:flex">
+            اسحب على لوحة اللمس أو استخدم
+            <span dir="ltr" className="font-sans tracking-widest">
+              ← →
+            </span>
+            لتقليب الصفحة
+          </p>
+        </div>
+      ) : null}
 
       {study ? (
         <AyahStudyPanel
